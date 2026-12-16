@@ -5,7 +5,7 @@ or on `net user /add` invocations seen via 4688.
 T1136.001 — Create Account: Local Account
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -50,7 +50,7 @@ class LocalAccountCreationRule(DetectionRule):
 
         # Path 2: detect via net.exe command line
         if eid == 4688:
-            process = os.path.basename((details.get("process_name") or "")).lower()
+            process = ntpath.basename((details.get("process_name") or "")).lower()
             cmd_line = details.get("command_line") or ""
             if process in ("net.exe", "net1.exe") and self._NET_USER_ADD.search(cmd_line):
                 return DetectionResult(

@@ -9,7 +9,7 @@ an "add" / "create" verb plus a file path target.
 T1560.001 — Archive Collected Data: Archive via Utility
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -44,7 +44,7 @@ class ArchiveCreationRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        process = os.path.basename((details.get("process_name") or "")).lower()
+        process = ntpath.basename((details.get("process_name") or "")).lower()
         cmd_line = details.get("command_line") or ""
 
         is_util = process in self._UTILITIES

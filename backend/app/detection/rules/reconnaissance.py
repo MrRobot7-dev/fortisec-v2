@@ -23,7 +23,7 @@ MITRE techniques covered:
 The reported MITRE technique is the *first* category detected in the event.
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -93,7 +93,7 @@ class ReconnaissanceRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        process = os.path.basename((details.get("process_name") or "")).lower()
+        process = ntpath.basename((details.get("process_name") or "")).lower()
         if process in self._BENIGN_PROCESSES:
             return None
 

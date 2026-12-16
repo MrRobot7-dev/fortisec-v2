@@ -25,7 +25,7 @@ T1569.002 — System Services: Service Execution
 """
 from __future__ import annotations
 
-import os
+import ntpath
 
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 from app.detection.rules._lib.lolbins import LATERAL_TOOLS, SHELLS
@@ -53,8 +53,8 @@ class PsExecPatternRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        parent = os.path.basename((details.get("parent_process_name") or "")).lower()
-        child = os.path.basename((details.get("process_name") or "")).lower()
+        parent = ntpath.basename((details.get("parent_process_name") or "")).lower()
+        child = ntpath.basename((details.get("process_name") or "")).lower()
         cmd_line = details.get("command_line") or ""
 
         if parent == self._TARGET_PARENT:

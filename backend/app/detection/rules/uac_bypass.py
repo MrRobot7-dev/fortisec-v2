@@ -13,7 +13,7 @@ This rule fires on:
 T1548.002 — Abuse Elevation Control Mechanism: Bypass User Account Control
 """
 
-import os
+import ntpath
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
 
@@ -49,8 +49,8 @@ class UACBypassRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        parent = os.path.basename((details.get("parent_process_name") or "")).lower()
-        child = os.path.basename((details.get("process_name") or "")).lower()
+        parent = ntpath.basename((details.get("parent_process_name") or "")).lower()
+        child = ntpath.basename((details.get("process_name") or "")).lower()
 
         # Auto-elevator spawning a shell — strong UAC bypass signal
         if parent in self._AUTOELEVATORS and child in self._SUSPICIOUS_CHILDREN:

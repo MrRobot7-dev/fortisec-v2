@@ -13,7 +13,7 @@ Patterns:
 T1218.005 — System Binary Proxy Execution: Mshta
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -42,7 +42,7 @@ class LOLBinMshtaRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        process = os.path.basename((details.get("process_name") or "")).lower()
+        process = ntpath.basename((details.get("process_name") or "")).lower()
         if process != "mshta.exe":
             return None
 

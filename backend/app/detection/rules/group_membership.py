@@ -8,7 +8,7 @@ is a classic privilege-escalation step.
 T1098 — Account Manipulation
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -67,7 +67,7 @@ class GroupMembershipModificationRule(DetectionRule):
 
         # Path 2: net.exe localgroup ... /add
         if eid == 4688:
-            process = os.path.basename((details.get("process_name") or "")).lower()
+            process = ntpath.basename((details.get("process_name") or "")).lower()
             cmd_line = details.get("command_line") or ""
             if process in ("net.exe", "net1.exe") and self._NET_GROUP_ADD.search(cmd_line):
                 # Heuristic — was a privileged group named?

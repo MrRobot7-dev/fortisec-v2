@@ -9,7 +9,7 @@ Targets common attacker patterns:
 T1059.003 — Command and Scripting Interpreter: Windows Command Shell
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -50,7 +50,7 @@ class CmdShellExecutionRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        process = os.path.basename((details.get("process_name") or "")).lower()
+        process = ntpath.basename((details.get("process_name") or "")).lower()
         if process != "cmd.exe":
             return None
 

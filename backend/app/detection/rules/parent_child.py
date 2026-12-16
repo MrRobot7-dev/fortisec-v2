@@ -3,7 +3,7 @@
 # Added wmiprvse.exe (WMI lateral movement).
 # v2: ancestry-aware — checks full process tree, not just immediate parent.
 
-import os
+import ntpath
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
 class SuspiciousParentChildRule(DetectionRule):
@@ -61,7 +61,7 @@ class SuspiciousParentChildRule(DetectionRule):
         names = []
         for entry in ancestry:
             if isinstance(entry, dict) and entry.get("name"):
-                names.append(os.path.basename(entry["name"]).lower())
+                names.append(ntpath.basename(entry["name"]).lower())
         return names
 
     async def evaluate(self, event: dict, context: DetectionContext) -> DetectionResult | None:
@@ -70,10 +70,10 @@ class SuspiciousParentChildRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        parent = os.path.basename(
+        parent = ntpath.basename(
             (details.get("parent_process_name") or "")
         ).lower()
-        child = os.path.basename(
+        child = ntpath.basename(
             (details.get("process_name") or "")
         ).lower()
         cmd_line = (details.get("command_line") or "").lower()

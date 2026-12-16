@@ -17,7 +17,7 @@ T1003.001 — OS Credential Dumping: LSASS Memory
 """
 from __future__ import annotations
 
-import os
+import ntpath
 
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 from app.detection.rules._lib.patterns import LSASS_PROCDUMP, LSASS_COMSVCS
@@ -57,7 +57,7 @@ class LSASSDumpRule(DetectionRule):
                 return None
 
             cmd_line = details.get("command_line") or ""
-            process = os.path.basename((details.get("process_name") or "")).lower()
+            process = ntpath.basename((details.get("process_name") or "")).lower()
 
             # comsvcs MiniDump — the preferred LOLBin
             if LSASS_COMSVCS.search(cmd_line):
@@ -94,7 +94,7 @@ class LSASSDumpRule(DetectionRule):
                 return None
 
             # Filename referencing "lsass" is near-certain credential theft.
-            filename = os.path.basename(path)
+            filename = ntpath.basename(path)
             score = 90.0 if "lsass" in filename else 72.0
             method = "fim_lsass_dump" if "lsass" in filename else "fim_dump_in_temp"
 

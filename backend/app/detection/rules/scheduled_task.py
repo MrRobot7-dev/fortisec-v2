@@ -7,7 +7,7 @@ that runs every X minutes to re-establish presence after reboot.
 T1053.005 — Scheduled Task/Job: Scheduled Task
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -40,7 +40,7 @@ class ScheduledTaskCreationRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        process = os.path.basename((details.get("process_name") or "")).lower()
+        process = ntpath.basename((details.get("process_name") or "")).lower()
         if process != "schtasks.exe":
             return None
 

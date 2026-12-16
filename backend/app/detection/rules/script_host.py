@@ -8,7 +8,7 @@ T1059.005 — Visual Basic
 T1059.007 — JavaScript (when .js executed via wscript)
 """
 
-import os
+import ntpath
 import re
 from app.detection.rules.base import DetectionRule, DetectionResult, DetectionContext
 
@@ -36,7 +36,7 @@ class ScriptHostExecutionRule(DetectionRule):
         if details.get("event_id") != 4688:
             return None
 
-        process = os.path.basename((details.get("process_name") or "")).lower()
+        process = ntpath.basename((details.get("process_name") or "")).lower()
         if process not in self._SCRIPT_HOSTS:
             return None
 
