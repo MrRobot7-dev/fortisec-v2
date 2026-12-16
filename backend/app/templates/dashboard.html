@@ -1,0 +1,492 @@
+{% extends "base.html" %}
+
+{% block title %}Overview — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Overview</span>
+{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Security Overview
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Welcome back{% if user %}, <span style="color:var(--text-primary);font-weight:600">{{ user.email.split('@')[0] }}</span>{% endif %} &middot;
+            real-time posture across all monitored endpoints
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+        <span class="pill pill-low"><span class="pill-dot"></span>Live</span>
+        <span class="pill pill-info">{{ events_last_hour }} events / 1h</span>
+    </div>
+</div>
+
+
+{# ── KPI Strip — uses new .tile + .metric, keeps #kpi-strip and [data-kpi] for polling ── #}
+<div id="kpi-strip" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:20px">
+
+    <div class="tile" style="border-left:3px solid var(--accent)">
+        <div class="metric">
+            <div class="metric-label">Endpoints</div>
+            <div class="metric-value" data-kpi="total_agents">{{ total_agents }}</div>
+            <div style="font-family:var(--font-mono);font-size:0.66rem;color:var(--text-muted);margin-top:2px">Registered &middot; healthy</div>
+        </div>
+    </div>
+
+    <div class="tile" style="border-left:3px solid var(--sev-medium)">
+        <div class="metric">
+            <div class="metric-label">Open Incidents</div>
+            <div class="metric-value" data-kpi="open_incidents" style="color:{% if open_incidents > 0 %}var(--sev-medium){% else %}var(--text-primary){% endif %}">{{ open_incidents }}</div>
+            <div style="font-family:var(--font-mono);font-size:0.66rem;color:var(--text-muted);margin-top:2px">Awaiting review</div>
+        </div>
+    </div>
+
+    <div class="tile" style="border-left:3px solid var(--sev-critical)">
+        <div class="metric">
+            <div class="metric-label">Critical</div>
+            <div class="metric-value" data-kpi="critical" style="color:{% if critical_incidents > 0 %}var(--sev-critical){% else %}var(--text-primary){% endif %}">{{ critical_incidents }}</div>
+            <div style="font-family:var(--font-mono);font-size:0.66rem;color:var(--text-muted);margin-top:2px">Highest severity</div>
+        </div>
+    </div>
+
+    <div class="tile" style="border-left:3px solid var(--text-muted)">
+        <div class="metric">
+            <div class="metric-label">All-Time</div>
+            <div class="metric-value" data-kpi="total_incidents">{{ total_incidents }}</div>
+            <div style="font-family:var(--font-mono);font-size:0.66rem;color:var(--text-muted);margin-top:2px">Total incidents</div>
+        </div>
+    </div>
+
+</div>
+
+
+{# ── Charts row ───────────────────────────────────────────── #}
+<div style="display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin-bottom:24px">
+
+    {# Attack Timeline #}
+    <div class="tile" style="padding:16px 18px 14px">
+        <div class="tile-header" style="margin-bottom:8px">
+            <div>
+                <div class="tile-title">Attack Timeline</div>
+                <div class="tile-subtitle">Incident frequency &middot; last 24h (UTC)</div>
+            </div>
+            <span class="pill pill-low"><span class="pill-dot"></span>Live</span>
+        </div>
+
+        <div style="height:240px;position:relative">
+            <canvas id="timelineChart"></canvas>
+        </div>
+
+        <div style="display:flex;justify-content:center;gap:18px;margin-top:8px;font-family:var(--font-mono);font-size:0.66rem">
+            <span style="display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)"><span style="width:8px;height:8px;border-radius:2px;background:var(--sev-critical)"></span>Critical</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)"><span style="width:8px;height:8px;border-radius:2px;background:var(--sev-high)"></span>High</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)"><span style="width:8px;height:8px;border-radius:2px;background:var(--sev-medium)"></span>Medium</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)"><span style="width:8px;height:8px;border-radius:2px;background:var(--sev-low)"></span>Low</span>
+        </div>
+    </div>
+
+    {# Severity split (donut) #}
+    <div class="tile" style="padding:16px 18px 14px">
+        <div class="tile-header" style="margin-bottom:8px">
+            <div>
+                <div class="tile-title">Severity Split</div>
+                <div class="tile-subtitle">All incidents</div>
+            </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+            <div style="position:relative;width:170px;height:170px">
+                <canvas id="donutChart"></canvas>
+                <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none">
+                    <span id="donut-total" style="font-family:var(--font-display);font-size:1.6rem;font-weight:800;color:var(--text-primary);line-height:1">{{ total_incidents }}</span>
+                    <span style="font-family:var(--font-mono);font-size:0.58rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted);margin-top:2px">Total</span>
+                </div>
+            </div>
+
+            <div style="width:100%;display:grid;gap:6px">
+                {% set sev_items = [
+                    ('Critical', critical_incidents, 'critical'),
+                    ('High', high_incidents, 'high'),
+                    ('Medium', medium_incidents, 'medium'),
+                    ('Low', low_incidents, 'low')
+                ] %}
+                {% for label, count, cls in sev_items %}
+                <div class="sev-row" style="display:grid;grid-template-columns:60px 1fr 30px;gap:8px;align-items:center;font-family:var(--font-mono);font-size:0.70rem">
+                    <span style="color:var(--sev-{{ cls }});font-weight:600">{{ label }}</span>
+                    <span class="sev-bar-track" style="height:5px;background:var(--bg-overlay);border-radius:3px;overflow:hidden">
+                        <span class="sev-bar-fill {{ cls }}"
+                              data-pct="{{ ((count / total_incidents * 100) | round(1)) if total_incidents else 0 }}"
+                              style="display:block;height:100%;background:var(--sev-{{ cls }});transition:width 0.4s var(--ease-out);width:0"></span>
+                    </span>
+                    <span class="sev-count" style="text-align:right;color:var(--sev-{{ cls }});font-weight:700">{{ count }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+</div>
+
+
+{# ── Second charts row — Tactic donut + Top Rules bar ────── #}
+<div style="display:grid;grid-template-columns:1fr 1.6fr;gap:14px;margin-bottom:24px">
+
+    {# Incidents by Tactic #}
+    <div class="tile" style="padding:16px 18px 14px">
+        <div class="tile-header" style="margin-bottom:8px">
+            <div>
+                <div class="tile-title">Incidents by Tactic</div>
+                <div class="tile-subtitle">MITRE ATT&amp;CK &middot; last 30 days</div>
+            </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;align-items:center;gap:14px">
+            <div style="position:relative;width:200px;height:200px">
+                <canvas id="tacticChart"></canvas>
+                <div id="tactic-empty" style="display:none;position:absolute;inset:0;align-items:center;justify-content:center;text-align:center;color:var(--text-muted);font-family:var(--font-mono);font-size:0.74rem">No tactic data yet</div>
+            </div>
+            <div id="tactic-legend" style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;width:100%;font-family:var(--font-mono);font-size:0.66rem"></div>
+        </div>
+    </div>
+
+    {# Top Detection Rules #}
+    <div class="tile" style="padding:16px 18px 14px">
+        <div class="tile-header" style="margin-bottom:8px">
+            <div>
+                <div class="tile-title">Top Detection Rules</div>
+                <div class="tile-subtitle">Incident count &middot; last 30 days</div>
+            </div>
+        </div>
+
+        <div style="height:240px;position:relative">
+            <canvas id="topRulesChart"></canvas>
+            <div id="top-rules-empty" style="display:none;position:absolute;inset:0;align-items:center;justify-content:center;text-align:center;color:var(--text-muted);font-family:var(--font-mono);font-size:0.74rem">No rules have fired yet</div>
+        </div>
+    </div>
+
+</div>
+
+
+{# ── Data bridge ──────────────────────────────────────────── #}
+<div id="dashboard-data" hidden
+     data-critical="{{ critical_incidents }}"
+     data-high="{{ high_incidents }}"
+     data-medium="{{ medium_incidents }}"
+     data-low="{{ low_incidents }}"
+     data-total="{{ total_incidents }}"
+     data-timeline="{{ timeline_data | e }}"
+     data-toprules="{{ top_rules_data | e }}"
+     data-tactics="{{ tactic_data | e }}">
+</div>
+
+
+{# ── Recent Incidents ─────────────────────────────────────── #}
+<div class="section-h">
+    <span class="h2-like">Recent Incidents</span>
+    <a href="/incidents" style="font-family:var(--font-mono);font-size:0.74rem;color:var(--accent-bright);text-decoration:none">View all &rarr;</a>
+</div>
+
+<div style="overflow-x:auto">
+    <table class="table-v2">
+        <thead>
+            <tr>
+                <th>Severity</th>
+                <th>Rule</th>
+                <th>Agent</th>
+                <th class="num">Events</th>
+                <th>Last Seen</th>
+                <th>Status</th>
+                <th>MITRE</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for incident in incidents %}
+            <tr class="clickable" data-incident-id="{{ incident.id }}">
+                <td>
+                    <span class="pill pill-{{ incident.severity | lower }}"><span class="pill-dot"></span>{{ incident.severity }}</span>
+                </td>
+                <td style="font-weight:600;color:var(--text-primary)">{{ incident.rule_name }}</td>
+                <td><span class="mono" style="font-size:0.74rem;color:var(--text-muted)">{{ incident.agent_id | string | truncate(8, True, '') }}…</span></td>
+                <td class="num" style="font-family:var(--font-mono);text-align:right;color:var(--text-secondary)">{{ incident.event_count }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ incident.last_seen.strftime('%m-%d %H:%M') if incident.last_seen else '—' }}</td>
+                <td>
+                    <span class="pill {% if incident.status == 'Open' %}pill-critical{% elif incident.status == 'Investigating' %}pill-medium{% else %}pill-low{% endif %}">
+                        <span class="pill-dot"></span>{{ incident.status }}
+                    </span>
+                </td>
+                <td>
+                    {% if incident.mitre_technique %}
+                    <span class="pill pill-mitre">{{ incident.mitre_technique }}</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" style="text-align:center;padding:36px;color:var(--text-muted);font-family:var(--font-mono);font-size:0.82rem">No incidents recorded yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{# Include the detail panel partial #}
+{% include "partials/incident_detail.html" %}
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+// ── Read data bridge ─────────────────────────────────────────
+var _b = document.getElementById('dashboard-data').dataset;
+var N_CRIT = parseInt(_b.critical,10)||0, N_HIGH = parseInt(_b.high,10)||0;
+var N_MED  = parseInt(_b.medium,10)||0,  N_LOW  = parseInt(_b.low,10)||0;
+var N_TOT  = parseInt(_b.total,10)||0;
+
+var TL = (function() {
+    try { return JSON.parse(_b.timeline); }
+    catch(e) { var z = Array(24).fill(0); return {critical:z,high:z.slice(),medium:z.slice(),low:z.slice()}; }
+})();
+
+var TOP_RULES = (function() {
+    try { return JSON.parse(_b.toprules) || []; } catch(e) { return []; }
+})();
+
+var TACTIC_BREAKDOWN = (function() {
+    try { return JSON.parse(_b.tactics) || {}; } catch(e) { return {}; }
+})();
+
+// ── Sev bar widths (animate after first paint) ────────────────
+requestAnimationFrame(function() {
+    document.querySelectorAll('.sev-bar-fill[data-pct]').forEach(function(el) {
+        el.style.width = el.dataset.pct + '%';
+    });
+});
+
+// ── Chart defaults — v2.1 palette ─────────────────────────────
+Chart.defaults.color = '#6E6B8A';
+Chart.defaults.borderColor = 'rgba(120,110,200,0.12)';
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.font.size = 11;
+
+// ── Hour labels ──────────────────────────────────────────────
+var HOUR_LABELS = (function() {
+    var labels = [], now = new Date();
+    for (var i = 23; i >= 0; i--) {
+        var t = new Date(now.getTime() - i*3600000);
+        labels.push(String(t.getUTCHours()).padStart(2,'0') + ':00');
+    }
+    return labels;
+})();
+
+// ── Timeline chart ───────────────────────────────────────────
+var timelineChart = new Chart(document.getElementById('timelineChart'), {
+    type: 'bar',
+    data: {
+        labels: HOUR_LABELS,
+        datasets: [
+            { label:'Critical', stack:'s', backgroundColor:'rgba(244,63,94,0.85)',  data:TL.critical, borderRadius:2 },
+            { label:'High',     stack:'s', backgroundColor:'rgba(249,115,22,0.75)', data:TL.high,     borderRadius:2 },
+            { label:'Medium',   stack:'s', backgroundColor:'rgba(234,179,8,0.55)',  data:TL.medium,   borderRadius:2 },
+            { label:'Low',      stack:'s', backgroundColor:'rgba(16,185,129,0.45)', data:TL.low,      borderRadius:2 },
+        ]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        animation: { duration: 700, easing: 'easeInOutQuart' },
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                backgroundColor: '#131124', titleColor: '#A8A4C2', bodyColor: '#F1F0F7',
+                borderColor: 'rgba(160,130,240,0.30)', borderWidth: 1, padding: 10,
+                mode: 'index', intersect: false, displayColors: true, boxPadding: 4,
+                titleFont: { family: 'JetBrains Mono', size: 10, weight: '600' },
+                bodyFont:  { family: 'JetBrains Mono', size: 11 }
+            }
+        },
+        scales: {
+            x: { stacked:true, grid:{ display:false }, ticks:{ maxTicksLimit:12, maxRotation:0, font:{ size:10 } } },
+            y: { stacked:true, grid:{ color:'rgba(120,110,200,0.06)', drawBorder:false }, ticks:{ stepSize:1, precision:0, font:{ size:10 } } }
+        }
+    }
+});
+
+// ── Donut chart ──────────────────────────────────────────────
+var donutChart = new Chart(document.getElementById('donutChart'), {
+    type: 'doughnut',
+    data: {
+        labels: ['Critical','High','Medium','Low'],
+        datasets: [{
+            data: [N_CRIT, N_HIGH, N_MED, N_LOW],
+            backgroundColor: ['rgba(244,63,94,0.85)','rgba(249,115,22,0.75)','rgba(234,179,8,0.65)','rgba(16,185,129,0.55)'],
+            borderColor: ['#F43F5E','#F97316','#EAB308','#10B981'],
+            borderWidth: 1.5, hoverOffset: 6,
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: true, cutout: '70%',
+        animation: { duration: 800, easing: 'easeInOutQuart' },
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                backgroundColor: '#131124', titleColor: '#A8A4C2', bodyColor: '#F1F0F7',
+                borderColor: 'rgba(160,130,240,0.30)', borderWidth: 1, padding: 10,
+                titleFont: { family: 'JetBrains Mono', size: 10, weight: '600' },
+                bodyFont:  { family: 'JetBrains Mono', size: 11 }
+            }
+        }
+    }
+});
+
+// ── Tactic donut ─────────────────────────────────────────────
+var TACTIC_PALETTE = [
+    'rgba(124,58,237,0.85)',  // violet
+    'rgba(244,63,94,0.85)',   // critical-rose
+    'rgba(249,115,22,0.80)',  // high-orange
+    'rgba(234,179,8,0.80)',   // medium-amber
+    'rgba(16,185,129,0.80)',  // low-emerald
+    'rgba(34,211,238,0.80)',  // cyan
+    'rgba(167,139,250,0.85)', // light violet
+    'rgba(236,72,153,0.80)',  // pink
+    'rgba(59,130,246,0.80)',  // blue
+    'rgba(132,204,22,0.80)',  // lime
+];
+
+(function() {
+    var keys = Object.keys(TACTIC_BREAKDOWN);
+    var counts = keys.map(function(k) { return TACTIC_BREAKDOWN[k]; });
+    var legend = document.getElementById('tactic-legend');
+    var emptyEl = document.getElementById('tactic-empty');
+
+    if (keys.length === 0) {
+        if (emptyEl) emptyEl.style.display = 'flex';
+        return;
+    }
+
+    new Chart(document.getElementById('tacticChart'), {
+        type: 'doughnut',
+        data: {
+            labels: keys,
+            datasets: [{
+                data: counts,
+                backgroundColor: keys.map(function(_, i) { return TACTIC_PALETTE[i % TACTIC_PALETTE.length]; }),
+                borderColor: 'rgba(19,17,36,1)',
+                borderWidth: 2,
+                hoverOffset: 6,
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: true, cutout: '62%',
+            animation: { duration: 700 },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: '#131124', titleColor: '#A8A4C2', bodyColor: '#F1F0F7',
+                    borderColor: 'rgba(160,130,240,0.30)', borderWidth: 1, padding: 10,
+                    titleFont: { family: 'JetBrains Mono', size: 10, weight: '600' },
+                    bodyFont:  { family: 'JetBrains Mono', size: 11 }
+                }
+            }
+        }
+    });
+
+    // Render legend
+    if (legend) {
+        legend.innerHTML = keys.map(function(k, i) {
+            var color = TACTIC_PALETTE[i % TACTIC_PALETTE.length];
+            return '<span style="display:flex;align-items:center;gap:6px;color:var(--text-secondary)">' +
+                   '<span style="width:8px;height:8px;border-radius:2px;background:' + color + ';flex-shrink:0"></span>' +
+                   '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(k) + '">' + esc(k) + '</span>' +
+                   '<span style="margin-left:auto;font-weight:700;color:var(--text-primary)">' + TACTIC_BREAKDOWN[k] + '</span>' +
+                   '</span>';
+        }).join('');
+    }
+})();
+
+
+// ── Top Rules horizontal bar ─────────────────────────────────
+(function() {
+    var emptyEl = document.getElementById('top-rules-empty');
+    if (TOP_RULES.length === 0) {
+        if (emptyEl) emptyEl.style.display = 'flex';
+        return;
+    }
+
+    var labels = TOP_RULES.map(function(r) { return r.rule; });
+    var data   = TOP_RULES.map(function(r) { return r.count; });
+
+    new Chart(document.getElementById('topRulesChart'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                data: data,
+                backgroundColor: 'rgba(124,58,237,0.55)',
+                borderColor: 'rgba(167,139,250,0.85)',
+                borderWidth: 1,
+                borderRadius: 3,
+                barThickness: 14,
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true, maintainAspectRatio: false,
+            animation: { duration: 700 },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: '#131124', titleColor: '#A8A4C2', bodyColor: '#F1F0F7',
+                    borderColor: 'rgba(160,130,240,0.30)', borderWidth: 1, padding: 10,
+                    titleFont: { family: 'JetBrains Mono', size: 10, weight: '600' },
+                    bodyFont:  { family: 'JetBrains Mono', size: 11 },
+                    callbacks: {
+                        label: function(ctx) { return ' ' + ctx.parsed.x + ' incident' + (ctx.parsed.x === 1 ? '' : 's'); }
+                    }
+                }
+            },
+            scales: {
+                x: { grid: { color: 'rgba(120,110,200,0.06)', drawBorder: false }, ticks: { precision: 0, font: { size: 10 } } },
+                y: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 }, color: '#F1F0F7' } }
+            }
+        }
+    });
+})();
+
+
+// ── Polling (uses authFetch in base.html) ─────────────────────
+poll('/api/v1/stats/summary', 10000, function(data) {
+    if (!data || typeof data !== 'object') return;
+    var bySev = data.incidents_by_severity || {};
+    var c = bySev.Critical||0, h = bySev.High||0, m = bySev.Medium||0, l = bySev.Low||0;
+    var total = data.total_incidents||0;
+
+    var kpi = { total_agents:data.total_agents, open_incidents:data.open_incidents, critical:c, total_incidents:total };
+    document.querySelectorAll('#kpi-strip [data-kpi]').forEach(function(el) {
+        var v = kpi[el.dataset.kpi];
+        if (v !== undefined && String(v) !== el.textContent) el.textContent = v;
+    });
+
+    var dt = document.getElementById('donut-total');
+    if (dt && String(total) !== dt.textContent) dt.textContent = total;
+    if (donutChart) { donutChart.data.datasets[0].data = [c,h,m,l]; donutChart.update('none'); }
+
+    var rows = document.querySelectorAll('.sev-bar-fill');
+    if (rows.length === 4 && total > 0) {
+        [c,h,m,l].forEach(function(v,i) { rows[i].style.width = ((v/total)*100).toFixed(1) + '%'; });
+    }
+    var counts = document.querySelectorAll('.sev-count');
+    if (counts.length === 4) { [c,h,m,l].forEach(function(v,i) { if (String(v)!==counts[i].textContent) counts[i].textContent = v; }); }
+});
+</script>
+{% endblock %}

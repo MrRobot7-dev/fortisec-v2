@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+
+{% block title %}Incidents — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Incidents</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Incident Manager
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Grouped detections across all monitored endpoints
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+        {% if critical_count > 0 %}
+        <span class="pill pill-critical"><span class="pill-dot"></span>{{ critical_count }} Critical</span>
+        {% endif %}
+        <span class="pill pill-info">{{ total_count }} Total</span>
+    </div>
+</div>
+
+
+{% if technique_filter %}
+<div style="display:flex;align-items:center;gap:10px;background:var(--accent-glow);border:1px solid var(--border-bright);border-radius:var(--radius-md);padding:8px 14px;margin-bottom:14px;font-family:var(--font-mono);font-size:0.78rem">
+    <span style="color:var(--text-muted)">Filtered by MITRE technique:</span>
+    <span class="pill pill-mitre">{{ technique_filter }}</span>
+    <a href="/incidents" style="margin-left:auto;color:var(--accent-bright);text-decoration:none;font-size:0.72rem">&times; Clear filter</a>
+</div>
+{% endif %}
+
+
+{# ── Filter bar ───────────────────────────────────────────── #}
+<div class="filter-bar">
+    <div class="filter-group">
+        <label class="filter-label">Severity</label>
+        <div class="filter-chips" id="filter-severity">
+            <button class="filter-chip active" data-value="">All</button>
+            <button class="filter-chip critical-chip" data-value="Critical">Critical</button>
+            <button class="filter-chip high-chip" data-value="High">High</button>
+            <button class="filter-chip medium-chip" data-value="Medium">Medium</button>
+            <button class="filter-chip low-chip" data-value="Low">Low</button>
+        </div>
+    </div>
+    <div class="filter-group">
+        <label class="filter-label">Status</label>
+        <div class="filter-chips" id="filter-status">
+            <button class="filter-chip active" data-value="">All</button>
+            <button class="filter-chip" data-value="Open">Open</button>
+            <button class="filter-chip" data-value="Investigating">Investigating</button>
+            <button class="filter-chip" data-value="Resolved">Resolved</button>
+        </div>
+    </div>
+    <div class="filter-group filter-group--right">
+        <div class="filter-search">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="search-input" placeholder="Search rules, users, hosts...">
+        </div>
+    </div>
+</div>
+
+
+{# ── Incidents table ──────────────────────────────────────── #}
+<div style="overflow-x:auto">
+    <table class="table-v2" id="incidents-table">
+        <thead>
+            <tr>
+                <th>Severity</th>
+                <th>Rule</th>
+                <th>Agent</th>
+                <th class="sortable num" data-sort="count">Count <span class="sort-icon">↕</span></th>
+                <th>First Seen</th>
+                <th class="sortable sorted" data-sort="last_seen">Last Seen <span class="sort-icon">↓</span></th>
+                <th>Status</th>
+                <th>MITRE</th>
+                <th style="text-align:right">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for incident in incidents %}
+            <tr class="clickable"
+                data-incident-id="{{ incident.id }}"
+                data-severity="{{ incident.severity }}"
+                data-status="{{ incident.status }}"
+                data-rule="{{ incident.rule_name | lower }}"
+                data-meta="{{ (incident.incident_metadata or {}).get('username', '') }}{{ (incident.incident_metadata or {}).get('user', '') }}{{ (incident.incident_metadata or {}).get('computer', '') }}"
+                data-count="{{ incident.event_count }}"
+                data-last-seen="{{ incident.last_seen.isoformat() if incident.last_seen else '' }}">
+                <td>
+                    <span class="pill pill-{{ incident.severity | lower }}"><span class="pill-dot"></span>{{ incident.severity }}</span>
+                </td>
+                <td style="font-weight:600;color:var(--text-primary)">{{ incident.rule_name }}</td>
+                <td><span class="mono" style="font-size:0.74rem;color:var(--text-muted)">{{ incident.agent_id | string | truncate(8, True, '') }}…</span></td>
+                <td class="num" style="font-family:var(--font-mono);text-align:right;color:var(--text-secondary)">{{ incident.event_count }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ incident.first_seen.strftime('%m-%d %H:%M') if incident.first_seen else '—' }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ incident.last_seen.strftime('%m-%d %H:%M') if incident.last_seen else '—' }}</td>
+                <td>
+                    <span class="pill {% if incident.status == 'Open' %}pill-critical{% elif incident.status == 'Investigating' %}pill-medium{% else %}pill-low{% endif %}">
+                        <span class="pill-dot"></span>{{ incident.status }}
+                    </span>
+                </td>
+                <td>
+                    {% if incident.mitre_technique %}
+                    <span class="pill pill-mitre">{{ incident.mitre_technique }}</span>
+                    {% endif %}
+                </td>
+                <td style="text-align:right">
+                    {% if user and user.role in ['admin', 'analyst'] %}
+                    <div class="action-group" onclick="event.stopPropagation()" style="display:inline-flex;gap:6px;justify-content:flex-end">
+                        {% if incident.status == 'Open' %}
+                        <button class="btn-v2 btn-ghost-v2 js-status-btn"
+                                data-incident-id="{{ incident.id }}"
+                                data-new-status="Investigating"
+                                style="padding:4px 10px;font-size:0.66rem">
+                            Investigate
+                        </button>
+                        {% elif incident.status == 'Investigating' %}
+                        <button class="btn-v2 btn-primary js-status-btn"
+                                data-incident-id="{{ incident.id }}"
+                                data-new-status="Resolved"
+                                style="padding:4px 10px;font-size:0.66rem">
+                            Resolve
+                        </button>
+                        {% else %}
+                        <span style="color:var(--text-dim);font-family:var(--font-mono);font-size:0.74rem">—</span>
+                        {% endif %}
+                    </div>
+                    {% else %}
+                    <span style="color:var(--text-dim);font-family:var(--font-mono);font-size:0.74rem">—</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9" style="text-align:center;padding:36px;color:var(--text-muted);font-family:var(--font-mono);font-size:0.82rem">No incidents found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{# Include the detail panel partial #}
+{% include "partials/incident_detail.html" %}
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+// ── Filter chips ─────────────────────────────────────────────
+document.querySelectorAll('.filter-chips').forEach(function(group) {
+    group.addEventListener('click', function(e) {
+        var chip = e.target.closest('.filter-chip');
+        if (!chip) return;
+        group.querySelectorAll('.filter-chip').forEach(function(c) { c.classList.remove('active'); });
+        chip.classList.add('active');
+        applyFilters();
+    });
+});
+
+// ── Search ───────────────────────────────────────────────────
+document.getElementById('search-input').addEventListener('input', function() { applyFilters(); });
+
+function applyFilters() {
+    var sev = (document.querySelector('#filter-severity .active') || {}).dataset?.value || '';
+    var st  = (document.querySelector('#filter-status .active') || {}).dataset?.value || '';
+    var q   = (document.getElementById('search-input').value || '').toLowerCase();
+
+    document.querySelectorAll('#incidents-table tbody tr[data-incident-id]').forEach(function(row) {
+        var matchSev = !sev || row.dataset.severity === sev;
+        var matchSt  = !st  || row.dataset.status === st;
+        var matchQ   = !q   || row.dataset.rule.includes(q) || (row.dataset.meta || '').toLowerCase().includes(q);
+        row.style.display = (matchSev && matchSt && matchQ) ? '' : 'none';
+    });
+}
+
+// ── Column sorting ───────────────────────────────────────────
+var _sortField = 'last_seen';
+var _sortDir = 'desc';
+
+document.querySelectorAll('th.sortable').forEach(function(th) {
+    th.addEventListener('click', function() {
+        var field = th.dataset.sort;
+        if (_sortField === field) { _sortDir = _sortDir === 'asc' ? 'desc' : 'asc'; }
+        else { _sortField = field; _sortDir = 'desc'; }
+
+        document.querySelectorAll('th.sortable').forEach(function(t) {
+            t.classList.remove('sorted');
+            t.querySelector('.sort-icon').textContent = '↕';
+        });
+        th.classList.add('sorted');
+        th.querySelector('.sort-icon').textContent = _sortDir === 'asc' ? '↑' : '↓';
+
+        var tbody = document.querySelector('#incidents-table tbody');
+        var rows = Array.from(tbody.querySelectorAll('tr[data-incident-id]'));
+        rows.sort(function(a, b) {
+            var va, vb;
+            if (field === 'count') { va = parseInt(a.dataset.count)||0; vb = parseInt(b.dataset.count)||0; }
+            else if (field === 'last_seen') { va = a.dataset.lastSeen||''; vb = b.dataset.lastSeen||''; }
+            if (_sortDir === 'asc') return va > vb ? 1 : -1;
+            return va < vb ? 1 : -1;
+        });
+        rows.forEach(function(r) { tbody.appendChild(r); });
+    });
+});
+
+// ── Status update via action buttons (uses authFetch) ────────
+document.getElementById('incidents-table').addEventListener('click', function(e) {
+    var btn = e.target.closest('.js-status-btn');
+    if (!btn) return;
+    e.stopPropagation();
+    authFetch('/api/v1/incidents/' + btn.dataset.incidentId + '/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: btn.dataset.newStatus })
+    }).then(function(res) {
+        if (res.ok) window.location.reload();
+    });
+});
+</script>
+{% endblock %}

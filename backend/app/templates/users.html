@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+
+{% block title %}Users — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">User Management</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            User Management
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Create analyst &amp; viewer accounts. Change roles, deactivate, or remove users.
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+        <span class="pill pill-info">{{ users | length }} total</span>
+        <button id="open-create-form" class="btn-v2 btn-primary">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            New user
+        </button>
+    </div>
+</div>
+
+
+{# ── Create form (collapsible) ────────────────────────────── #}
+<div id="create-form-card" style="display:none;background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:16px 18px;margin-bottom:16px">
+    <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px">Create user</div>
+    <form id="create-user-form" style="display:grid;grid-template-columns:1.4fr 1fr 1fr 0.8fr auto;gap:10px;align-items:end">
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Email</label>
+            <input id="cu-email" type="email" required placeholder="user@company.com"
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Full name</label>
+            <input id="cu-name" type="text" placeholder="optional"
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-sans);font-size:0.80rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Password</label>
+            <input id="cu-password" type="password" required minlength="4"
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Role</label>
+            <select id="cu-role" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-sans);font-size:0.80rem">
+                <option value="analyst" selected>analyst</option>
+                <option value="viewer">viewer</option>
+                <option value="admin">admin</option>
+            </select>
+        </div>
+        <button type="submit" class="btn-v2 btn-primary" style="height:36px">Create</button>
+    </form>
+    <div id="create-status" style="margin-top:10px;font-family:var(--font-mono);font-size:0.72rem;min-height:14px"></div>
+</div>
+
+
+{# ── Users table ──────────────────────────────────────────── #}
+<div style="overflow-x:auto">
+    <table class="table-v2" id="users-table">
+        <thead>
+            <tr>
+                <th>Email</th>
+                <th>Full name</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Last login</th>
+                <th style="text-align:right">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for u in users %}
+            <tr data-user-id="{{ u.id }}" data-email="{{ u.email }}" data-role="{{ u.role }}" data-active="{{ 'true' if u.is_active else 'false' }}">
+                <td style="font-weight:600;color:var(--text-primary)">{{ u.email }}</td>
+                <td style="color:var(--text-secondary)">{{ u.full_name or '—' }}</td>
+                <td>
+                    <select class="js-role-select" data-original="{{ u.role }}"
+                            style="padding:4px 10px;background:var(--bg-overlay);border:1px solid var(--border-dim);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.72rem;font-weight:600">
+                        <option value="admin"   {% if u.role == 'admin'   %}selected{% endif %}>admin</option>
+                        <option value="analyst" {% if u.role == 'analyst' %}selected{% endif %}>analyst</option>
+                        <option value="viewer"  {% if u.role == 'viewer'  %}selected{% endif %}>viewer</option>
+                    </select>
+                </td>
+                <td>
+                    {% if u.is_active %}
+                    <span class="pill pill-low"><span class="pill-dot"></span>Active</span>
+                    {% else %}
+                    <span class="pill pill-neutral">Disabled</span>
+                    {% endif %}
+                </td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ u.created_at.strftime('%m-%d %H:%M') if u.created_at else '—' }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ u.last_login.strftime('%m-%d %H:%M') if u.last_login else 'never' }}</td>
+                <td style="text-align:right">
+                    <div style="display:inline-flex;gap:6px;justify-content:flex-end">
+                        {% if u.email != user.email %}
+                            {% if u.is_active %}
+                            <button class="btn-v2 btn-ghost-v2 js-toggle-active" data-target="false"
+                                    style="padding:4px 10px;font-size:0.66rem">Disable</button>
+                            {% else %}
+                            <button class="btn-v2 btn-ghost-v2 js-toggle-active" data-target="true"
+                                    style="padding:4px 10px;font-size:0.66rem">Enable</button>
+                            {% endif %}
+                            <button class="btn-v2 btn-danger js-delete-user"
+                                    style="padding:4px 10px;font-size:0.66rem">Delete</button>
+                        {% else %}
+                            <span class="pill pill-info" style="font-size:0.56rem">You</span>
+                        {% endif %}
+                    </div>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" style="text-align:center;padding:36px;color:var(--text-muted);font-family:var(--font-mono);font-size:0.82rem">No users found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div id="action-status" style="margin-top:14px;font-family:var(--font-mono);font-size:0.74rem;min-height:18px"></div>
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+(function() {
+    'use strict';
+
+    var openBtn   = document.getElementById('open-create-form');
+    var formCard  = document.getElementById('create-form-card');
+    var createForm = document.getElementById('create-user-form');
+    var createStatus = document.getElementById('create-status');
+    var actionStatus = document.getElementById('action-status');
+
+    function setStatus(el, msg, ok) {
+        if (!el) return;
+        el.textContent = msg || '';
+        el.style.color = ok === true ? 'var(--sev-low)'
+                       : ok === false ? 'var(--sev-critical)'
+                       : 'var(--text-muted)';
+    }
+
+    // Toggle create form
+    openBtn.addEventListener('click', function() {
+        formCard.style.display = formCard.style.display === 'none' ? 'block' : 'none';
+        if (formCard.style.display === 'block') {
+            document.getElementById('cu-email').focus();
+        }
+    });
+
+    // Create user
+    createForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        setStatus(createStatus, 'Creating...');
+
+        var body = {
+            email:     document.getElementById('cu-email').value.trim(),
+            full_name: document.getElementById('cu-name').value.trim() || null,
+            password:  document.getElementById('cu-password').value,
+            role:      document.getElementById('cu-role').value,
+        };
+
+        authFetch('/api/v1/users/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            return res.json().then(function(b) { return { ok: res.ok, body: b, status: res.status }; });
+        }).then(function(r) {
+            if (!r) return;
+            if (r.ok) {
+                setStatus(createStatus, '✓ Created. Reloading...', true);
+                setTimeout(function() { window.location.reload(); }, 600);
+            } else {
+                setStatus(createStatus, 'Failed: ' + (r.body.detail || 'HTTP ' + r.status), false);
+            }
+        }).catch(function(err) {
+            setStatus(createStatus, 'Network error: ' + err.message, false);
+        });
+    });
+
+    // Role change (per row)
+    document.querySelectorAll('.js-role-select').forEach(function(sel) {
+        sel.addEventListener('change', function() {
+            var row = sel.closest('tr');
+            var newRole = sel.value;
+            var oldRole = sel.dataset.original;
+            var email = row.dataset.email;
+
+            if (!confirm('Change role of ' + email + ' from "' + oldRole + '" to "' + newRole + '"?')) {
+                sel.value = oldRole;
+                return;
+            }
+
+            patchUser(row.dataset.userId, { role: newRole }, function(ok, msg) {
+                if (ok) {
+                    sel.dataset.original = newRole;
+                    row.dataset.role = newRole;
+                    setStatus(actionStatus, '✓ ' + email + ' is now ' + newRole, true);
+                } else {
+                    sel.value = oldRole;
+                    setStatus(actionStatus, 'Failed: ' + msg, false);
+                }
+            });
+        });
+    });
+
+    // Toggle active
+    document.querySelectorAll('.js-toggle-active').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var row = btn.closest('tr');
+            var target = btn.dataset.target === 'true';
+            patchUser(row.dataset.userId, { is_active: target }, function(ok, msg) {
+                if (ok) {
+                    setStatus(actionStatus, '✓ ' + row.dataset.email + (target ? ' enabled' : ' disabled'), true);
+                    setTimeout(function() { window.location.reload(); }, 500);
+                } else {
+                    setStatus(actionStatus, 'Failed: ' + msg, false);
+                }
+            });
+        });
+    });
+
+    // Delete
+    document.querySelectorAll('.js-delete-user').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var row = btn.closest('tr');
+            var email = row.dataset.email;
+            if (!confirm('Permanently delete user ' + email + '? This cannot be undone.')) return;
+
+            authFetch('/api/v1/users/' + row.dataset.userId, { method: 'DELETE' })
+                .then(function(res) {
+                    if (res.status === 401) { window.location.href = '/login'; return; }
+                    if (res.status === 204) {
+                        row.style.opacity = '0.4';
+                        setStatus(actionStatus, '✓ Deleted ' + email, true);
+                        setTimeout(function() { row.remove(); }, 250);
+                        return;
+                    }
+                    return res.json().then(function(b) {
+                        setStatus(actionStatus, 'Failed: ' + (b.detail || 'HTTP ' + res.status), false);
+                    });
+                })
+                .catch(function(err) {
+                    setStatus(actionStatus, 'Network error: ' + err.message, false);
+                });
+        });
+    });
+
+    function patchUser(userId, payload, cb) {
+        authFetch('/api/v1/users/' + userId, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            return res.json().then(function(b) { cb(res.ok, b.detail || ('HTTP ' + res.status)); });
+        }).catch(function(err) {
+            cb(false, err.message);
+        });
+    }
+})();
+</script>
+{% endblock %}

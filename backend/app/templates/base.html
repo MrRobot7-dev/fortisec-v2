@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}FortiSec EDR{% endblock %}</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&family=Syne:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+
+    {# Expose current user role to all page JS (used by RBAC-aware UI) #}
+    <script>
+      window.FORTISEC_USER = {
+        email: "{{ user.email if user else '' }}",
+        role:  "{{ user.role if user else '' }}"
+      };
+      window.FORTISEC_IS_ADMIN   = ("{{ user.role if user else '' }}" === "admin");
+      window.FORTISEC_IS_ANALYST = ("{{ user.role if user else '' }}" === "analyst");
+      window.FORTISEC_IS_VIEWER  = ("{{ user.role if user else '' }}" === "viewer");
+      window.FORTISEC_CAN_RESPOND = window.FORTISEC_IS_ADMIN || window.FORTISEC_IS_ANALYST;
+      window.FORTISEC_CAN_INVESTIGATE = window.FORTISEC_IS_ADMIN || window.FORTISEC_IS_ANALYST;
+    </script>
+
+    {# Chart.js — only loaded on pages that use it via block #}
+    {% block head %}{% endblock %}
+</head>
+<body>
+
+<div class="layout">
+
+    {% include "partials/sidebar.html" %}
+
+    <div class="layout-right">
+
+        {% include "partials/topbar.html" %}
+
+        <main class="content">
+            {% block content %}{% endblock %}
+        </main>
+
+    </div>
+
+</div>
+
+{# ═══ Base JS — available to all pages ═══ #}
+<script>
+// Clock
+(function() {
+    const el = document.getElementById('topbar-clock');
+    if (!el) return;
+    function tick() {
+        const n = new Date();
+        const p = x => String(x).padStart(2, '0');
+        el.textContent = p(n.getUTCHours()) + ':' + p(n.getUTCMinutes()) + ':' + p(n.getUTCSeconds()) + ' UTC';
+    }
+    tick();
+    setInterval(tick, 1000);
+})();
+
+// ── Auth-aware fetch ─────────────────────────────────────────
+// Wraps fetch() to include the JWT Bearer token from localStorage.
+// All API calls should use this instead of raw fetch().
+function authFetch(url, options) {
+    options = options || {};
+    options.headers = options.headers || {};
+    var token = localStorage.getItem('fortisec_token');
+    if (token && !options.headers['Authorization']) {
+        options.headers['Authorization'] = 'Bearer ' + token;
+    }
+    options.credentials = 'same-origin';
+    return fetch(url, options);
+}
+
+// Polling utility — uses authFetch for authenticated API calls
+function poll(url, intervalMs, callback) {
+    async function run() {
+        try {
+            const res = await authFetch(url);
+            if (res.status === 401) {
+                // Token expired — redirect to login
+                window.location.href = '/login';
+                return;
+            }
+            if (!res.ok) return;
+            callback(await res.json());
+        } catch(e) { console.error('[poll]', url, e); }
+    }
+    run();
+    return setInterval(run, intervalMs);
+}
+
+// Text sanitizer — prevents XSS when inserting API data into DOM
+function esc(str) {
+    if (str == null) return '';
+    const d = document.createElement('div');
+    d.textContent = String(str);
+    return d.innerHTML;
+}
+</script>
+
+{% block scripts %}{% endblock %}
+
+</body>
+</html>

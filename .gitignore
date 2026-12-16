@@ -1,0 +1,109 @@
+# ─── FortiSec v2 — gitignore ──────────────────────────────────
+
+# ─── Python ───────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.cover
+
+# Virtual envs (do not commit)
+venv/
+.venv/
+env/
+backend/venv/
+backend/.venv/
+
+# ─── Secrets & local config ───────────────────────────────────
+# Never commit .env files — they contain JWT secrets, DB passwords,
+# SMTP credentials, etc. Use .env.example as a template only.
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+
+# Local agent config with API key baked in.
+# Only agent.yaml.example (no key) is committed.
+agent/configs/agent.yaml
+agent/configs/agent.yaml.local
+**/agent.yaml.backup
+
+# Corporate CA bundle (env-specific)
+**/corp-ca.pem
+
+# ─── Go agent build artefacts ─────────────────────────────────
+# Prebuilt binaries are published as GitHub Release assets, not committed.
+agent/build/
+agent/fortisec-agent.exe
+*.exe
+agent/cmd/agent/agent.exe
+agent/cmd/agent/agent
+*.test
+*.out
+
+# ─── Docker / data volumes ────────────────────────────────────
+# Compose-managed volumes; nothing here is needed at clone time.
+pgdata/
+redisdata/
+backups/
+dist/
+
+# TLS material belongs on the server, not in git.
+*.crt
+*.key
+*.pfx
+*.p12
+
+# ─── Logs & runtime artefacts ─────────────────────────────────
+*.log
+logs/
+backend/logs/
+backend/*.log
+agent/*.log
+install.log
+
+# Endpoint runtime data (would only appear if a dev runs the agent
+# locally pointing at the repo).
+C:/ProgramData/FortiSec/
+ProgramData/
+
+# ─── Quarantined files (forensic evidence — do not commit) ────
+**/Quarantine/
+
+# ─── Editors & IDEs ───────────────────────────────────────────
+.vscode/
+!.vscode/extensions.json
+!.vscode/launch.json.example
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── Staging (per-host install artefacts) ─────────────────────
+fortisec-stage/
+*.zip
+nssm-*/
+nssm-*.zip
+sysmon-*.zip
+Sysmon.zip
+
+# ─── Generated docs & local notes ─────────────────────────────
+# Per-developer scratch; .md files in docs/ are tracked, others are not.
+NOTES.md
+SCRATCH.md
+TODO.md
+*.draft.md
+
+# ─── Alembic auto-merge artefacts ─────────────────────────────
+backend/alembic/versions/*_merge_*.py

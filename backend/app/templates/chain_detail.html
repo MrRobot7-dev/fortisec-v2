@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block title %}Chain Detail — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Chain Detail</span>
+{% endblock %}
+
+
+{% block content %}
+
+<div style="margin-bottom:14px">
+    <a href="/chains" style="color:var(--text-muted);text-decoration:none;font-size:0.8rem">← All chains</a>
+</div>
+
+{# ── Header card ─────────────────────────────────────────── #}
+<div style="background:var(--bg-elevated);border:1px solid var(--border-bright);border-radius:var(--radius-lg);padding:20px;margin-bottom:18px">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                <span class="pill pill-{{ chain.severity | lower }}"><span class="pill-dot"></span>{{ chain.severity }}</span>
+                <span class="pill {% if chain.status == 'Open' %}pill-critical{% elif chain.status == 'Investigating' %}pill-medium{% else %}pill-low{% endif %}">
+                    <span class="pill-dot"></span>{{ chain.status }}
+                </span>
+                <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted)">risk {{ chain.risk_score }}</span>
+            </div>
+            <h1 style="font-family:var(--font-display);font-size:1.45rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em">
+                {{ chain.chain_name }}
+            </h1>
+            {% if chain.description %}
+            <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary);margin-top:6px;line-height:1.5">
+                {{ chain.description }}
+            </div>
+            {% endif %}
+        </div>
+        <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--text-muted);text-align:right">
+            <div>Rule: <span style="color:var(--text-secondary)">{{ chain.rule_name }}</span></div>
+            <div>Agent: <span style="color:var(--text-secondary)">{{ chain.agent_id }}</span></div>
+            <div>First: {{ chain.first_seen.strftime('%Y-%m-%d %H:%M:%S') if chain.first_seen else '—' }}</div>
+            <div>Last:  {{ chain.last_seen.strftime('%Y-%m-%d %H:%M:%S') if chain.last_seen else '—' }}</div>
+        </div>
+    </div>
+
+    {% if chain.mitre_tactics %}
+    <div style="margin-top:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">Tactics</span>
+        {% for tactic in chain.mitre_tactics %}
+        <span class="pill pill-mitre">{{ tactic }}</span>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if chain.mitre_techniques %}
+    <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">Techniques</span>
+        {% for tech in chain.mitre_techniques %}
+        <span class="pill pill-mitre">{{ tech }}</span>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+
+{# ── Constituent incidents ──────────────────────────────── #}
+<h2 style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:var(--text-primary);margin-bottom:10px">
+    Constituent Incidents <span style="color:var(--text-muted);font-weight:400;font-size:0.86rem">({{ chain_incidents | length }})</span>
+</h2>
+
+{% if not chain_incidents %}
+<div style="color:var(--text-muted);font-size:0.86rem;padding:24px;border:1px dashed var(--border-bright);border-radius:var(--radius-md);text-align:center">
+    No incidents linked yet.
+</div>
+{% else %}
+<div style="overflow-x:auto">
+    <table class="table-v2">
+        <thead>
+            <tr>
+                <th>Role</th>
+                <th>Severity</th>
+                <th>Rule</th>
+                <th>Tactic</th>
+                <th>Technique</th>
+                <th class="num">Events</th>
+                <th>First Seen</th>
+                <th>Last Seen</th>
+                <th style="text-align:right">View</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for link in chain_incidents %}
+            {% set incident = link.incident %}
+            <tr>
+                <td>
+                    {% if link.role %}
+                    <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent-bright)">{{ link.role }}</span>
+                    {% else %}
+                    <span style="color:var(--text-muted)">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <span class="pill pill-{{ incident.severity | lower }}"><span class="pill-dot"></span>{{ incident.severity }}</span>
+                </td>
+                <td style="font-weight:600;color:var(--text-primary)">{{ incident.rule_name }}</td>
+                <td><span style="font-size:0.78rem;color:var(--text-secondary)">{{ incident.mitre_tactic or '—' }}</span></td>
+                <td>
+                    {% if incident.mitre_technique %}
+                    <span class="pill pill-mitre">{{ incident.mitre_technique }}</span>
+                    {% else %}
+                    <span style="color:var(--text-muted)">—</span>
+                    {% endif %}
+                </td>
+                <td class="num" style="font-family:var(--font-mono);text-align:right;color:var(--text-secondary)">{{ incident.event_count }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ incident.first_seen.strftime('%m-%d %H:%M:%S') if incident.first_seen else '—' }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ incident.last_seen.strftime('%m-%d %H:%M:%S') if incident.last_seen else '—' }}</td>
+                <td style="text-align:right">
+                    <a href="/incidents?incident_id={{ incident.id }}" class="btn-v2 btn-ghost-v2">Open</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+
+{# ── Chain metadata (raw) ───────────────────────────────── #}
+{% if chain.chain_metadata %}
+<details style="margin-top:18px">
+    <summary style="cursor:pointer;color:var(--text-muted);font-size:0.78rem;font-family:var(--font-mono)">Raw chain metadata</summary>
+    <pre style="margin-top:8px;background:var(--bg-elevated);border:1px solid var(--border-bright);border-radius:var(--radius-md);padding:12px;font-family:var(--font-mono);font-size:0.72rem;color:var(--text-secondary);overflow-x:auto">{{ chain.chain_metadata | tojson(indent=2) }}</pre>
+</details>
+{% endif %}
+
+{% endblock %}

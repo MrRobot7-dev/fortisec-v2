@@ -1,0 +1,30 @@
+{# Topbar — extracted from base.html for cleaner role-aware rendering.
+   Same class names as before so existing JS hooks (#topbar-clock) keep working. #}
+<header class="topbar">
+    <div class="topbar-brand">
+        <span class="topbar-title">FortiSec</span>
+        <span class="topbar-sub">EDR</span>
+    </div>
+    <div class="topbar-center">
+        {% block topbar_title %}{% endblock %}
+    </div>
+    <div class="topbar-right">
+        <div class="topbar-status">
+            <span class="status-dot online pulse"></span>
+            <span class="topbar-status-label">All Systems Armed</span>
+        </div>
+        <div class="topbar-divider"></div>
+        {% if user %}
+        <a href="/account" style="color:var(--text-secondary);text-decoration:none;font-family:var(--font-mono);font-size:0.64rem;font-weight:600" title="Account settings">
+            {{ user.email | default('account') }}
+        </a>
+        <div class="topbar-divider"></div>
+        <span class="role-pill role-{{ user.role | default('viewer') }}">
+            <span class="pill-dot"></span>
+            {{ user.role | default('viewer') }}
+        </span>
+        <div class="topbar-divider"></div>
+        {% endif %}
+        <span class="topbar-clock" id="topbar-clock">--:--:-- UTC</span>
+    </div>
+</header>

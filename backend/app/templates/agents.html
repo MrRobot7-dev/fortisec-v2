@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+
+{% block title %}Agents — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Agents</span>
+{% endblock %}
+
+
+{% block content %}
+
+{% set active_count = agents | selectattr('status', 'equalto', 'active') | list | length %}
+{% set degraded_count = agents | selectattr('status', 'equalto', 'degraded') | list | length %}
+{% set offline_count = agents | selectattr('status', 'equalto', 'offline') | list | length %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Registered Agents
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            All endpoints reporting to this manager
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+        <span class="pill pill-low"><span class="pill-dot"></span>{{ active_count }} Active</span>
+        {% if degraded_count > 0 %}
+        <span class="pill pill-medium"><span class="pill-dot"></span>{{ degraded_count }} Degraded</span>
+        {% endif %}
+        {% if offline_count > 0 %}
+        <span class="pill pill-critical"><span class="pill-dot"></span>{{ offline_count }} Offline</span>
+        {% endif %}
+    </div>
+</div>
+
+
+{% if agents %}
+{# ── Agent grid ────────────────────────────────────────── #}
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-bottom:24px">
+    {% for agent in agents %}
+    {% set st = agent.status or 'offline' %}
+    {% set st_color = 'var(--sev-low)' if st == 'active' else 'var(--sev-medium)' if st == 'degraded' else 'var(--sev-critical)' %}
+    {% set st_label = 'Active' if st == 'active' else 'Degraded' if st == 'degraded' else 'Offline' %}
+    <div class="tile" style="border-left:3px solid {{ st_color }};padding:14px 16px">
+
+        {# Header — avatar + hostname + IP + OS #}
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+            <div style="width:38px;height:38px;border-radius:9px;background:var(--accent-glow);border:1px solid var(--border-bright);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:0.92rem;font-weight:800;color:var(--accent-bright);flex-shrink:0">
+                {{ agent.hostname[:2] | upper }}
+            </div>
+            <div style="flex:1;min-width:0">
+                <div style="font-family:var(--font-display);font-size:0.96rem;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ agent.hostname }}</div>
+                <div style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap">
+                    <span class="mono" style="font-size:0.70rem;color:var(--text-muted)">{{ agent.ip_address }}</span>
+                    <span class="pill pill-info" style="font-size:0.56rem;padding:2px 8px">{{ agent.os_version }}</span>
+                </div>
+            </div>
+        </div>
+
+        {# Stats #}
+        <div style="display:grid;gap:6px;font-family:var(--font-mono);font-size:0.70rem;margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;gap:10px">
+                <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">Agent ID</span>
+                <span class="mono" style="color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ agent.id | string | truncate(16, True, '…') }}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:10px">
+                <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">First Seen</span>
+                <span style="color:var(--text-muted)">{{ agent.first_seen.strftime('%Y-%m-%d %H:%M') if agent.first_seen else '—' }}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:10px">
+                <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">Last Heartbeat</span>
+                <span style="color:var(--text-muted)">{{ agent.last_heartbeat.strftime('%H:%M:%S') if agent.last_heartbeat else '—' }}</span>
+            </div>
+            {% if agent.tags and agent.tags.get('uptime_seconds') %}
+            <div style="display:flex;justify-content:space-between;gap:10px">
+                <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">Uptime</span>
+                <span style="color:var(--text-muted)">{{ (agent.tags.uptime_seconds // 60) }} min</span>
+            </div>
+            {% endif %}
+            {% if agent.tags and agent.tags.get('buffer_depth') is not none %}
+            <div style="display:flex;justify-content:space-between;gap:10px">
+                <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">Buffer</span>
+                <span class="mono" style="color:var(--text-secondary)">{{ agent.tags.buffer_depth }} queued
+                    {% if agent.tags.get('dropped_events', 0) > 0 %}
+                    &middot; <span style="color:var(--sev-high)">{{ agent.tags.dropped_events }} dropped</span>
+                    {% endif %}
+                </span>
+            </div>
+            {% endif %}
+        </div>
+
+        {# Footer — status + actions #}
+        <div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border-dim)">
+            <span class="pill {% if st == 'active' %}pill-low{% elif st == 'degraded' %}pill-medium{% else %}pill-critical{% endif %}">
+                <span class="pill-dot"></span>{{ st_label }}
+            </span>
+            <div style="display:flex;align-items:center;gap:10px">
+                {% if user.role in ['admin', 'analyst'] %}
+                <button class="btn-v2 btn-warn js-cmd-btn"
+                        data-agent-id="{{ agent.id }}" data-hostname="{{ agent.hostname }}"
+                        style="padding:4px 10px;font-size:0.66rem">Send Command</button>
+                {% endif %}
+                <a href="/agents/{{ agent.id }}/timeline" class="btn-v2 btn-ghost-v2" style="padding:4px 10px;font-size:0.66rem;text-decoration:none">
+                    Timeline &rarr;
+                </a>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+
+{# ── Send Command modal (analyst + admin) ─────────────────── #}
+{% if user.role in ['admin', 'analyst'] %}
+<div id="cmd-backdrop" style="display:none;position:fixed;inset:0;background:rgba(8,7,18,0.62);backdrop-filter:blur(2px);z-index:200"></div>
+<div id="cmd-modal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:480px;max-width:92vw;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-lg);z-index:250;box-shadow:0 20px 60px rgba(0,0,0,0.6)">
+    <div style="position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--sev-medium) 0%,var(--accent-bright) 100%);border-top-left-radius:var(--radius-lg);border-top-right-radius:var(--radius-lg)"></div>
+
+    <div style="padding:18px 22px 14px;border-bottom:1px solid var(--border-dim);display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div>
+            <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--sev-medium);margin-bottom:3px">Send Command</div>
+            <div id="cmd-target" style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:var(--text-primary)"></div>
+        </div>
+        <button id="cmd-close" style="background:var(--bg-overlay);border:1px solid var(--border-dim);color:var(--text-secondary);cursor:pointer;width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1">✕</button>
+    </div>
+
+    <div style="padding:18px 22px">
+        <div style="margin-bottom:14px">
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:5px;letter-spacing:0.04em;text-transform:uppercase">Command type</label>
+            <select id="cmd-type" style="width:100%;padding:8px 10px;background:var(--bg-surface);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.80rem">
+                <option value="ping">ping (test channel)</option>
+                <option value="kill_process">kill_process</option>
+                <option value="quarantine_file">quarantine_file</option>
+            </select>
+        </div>
+
+        <div id="cmd-params-pid" class="cmd-param" style="display:none;margin-bottom:14px">
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:5px;letter-spacing:0.04em;text-transform:uppercase">PID (decimal or 0x-hex)</label>
+            <input id="cmd-pid" type="text" placeholder="e.g. 4660 or 0x1234"
+                   style="width:100%;padding:8px 10px;background:var(--bg-surface);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.80rem">
+        </div>
+
+        <div id="cmd-params-file" class="cmd-param" style="display:none;margin-bottom:14px">
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:5px;letter-spacing:0.04em;text-transform:uppercase">File path (absolute)</label>
+            <input id="cmd-file" type="text" placeholder="C:\ProgramData\test.txt"
+                   style="width:100%;padding:8px 10px;background:var(--bg-surface);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.80rem">
+        </div>
+
+        <div id="cmd-warning" style="display:none;background:var(--sev-high-bg);border:1px solid var(--sev-high-border);border-radius:var(--radius-sm);padding:9px 12px;font-family:var(--font-mono);font-size:0.70rem;color:var(--sev-high);margin-bottom:14px">
+            ⚠ Destructive action. The agent will execute it on the endpoint.
+        </div>
+
+        <div id="cmd-status" style="font-family:var(--font-mono);font-size:0.72rem;min-height:18px;margin-bottom:10px"></div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button id="cmd-cancel" class="btn-v2 btn-ghost-v2">Cancel</button>
+            <button id="cmd-submit" class="btn-v2 btn-primary">Issue Command</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% else %}
+{# Empty state #}
+<div style="text-align:center;padding:64px 24px;background:var(--bg-surface);border:1px dashed var(--border-dim);border-radius:var(--radius-lg)">
+    <div style="display:inline-flex;width:56px;height:56px;border-radius:14px;background:var(--accent-glow);border:1px solid var(--border-bright);align-items:center;justify-content:center;margin-bottom:14px;color:var(--accent-bright)">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/></svg>
+    </div>
+    <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:6px">No agents registered</div>
+    <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-muted)">Start the EDR agent on an endpoint to see it appear here.</div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+
+{% if user.role in ['admin', 'analyst'] %}
+{% block scripts %}
+<script>
+(function() {
+    var backdrop  = document.getElementById('cmd-backdrop');
+    var modal     = document.getElementById('cmd-modal');
+    var closeBtn  = document.getElementById('cmd-close');
+    var cancelBtn = document.getElementById('cmd-cancel');
+    var submitBtn = document.getElementById('cmd-submit');
+    var typeSel   = document.getElementById('cmd-type');
+    var pidWrap   = document.getElementById('cmd-params-pid');
+    var fileWrap  = document.getElementById('cmd-params-file');
+    var warning   = document.getElementById('cmd-warning');
+    var statusEl  = document.getElementById('cmd-status');
+    var targetEl  = document.getElementById('cmd-target');
+
+    var currentAgentId = null;
+
+    function showFor(type) {
+        pidWrap.style.display  = (type === 'kill_process') ? 'block' : 'none';
+        fileWrap.style.display = (type === 'quarantine_file') ? 'block' : 'none';
+        warning.style.display  = (type === 'ping') ? 'none' : 'block';
+    }
+
+    function open(agentId, hostname) {
+        currentAgentId = agentId;
+        targetEl.textContent = hostname;
+        typeSel.value = 'ping';
+        document.getElementById('cmd-pid').value = '';
+        document.getElementById('cmd-file').value = '';
+        statusEl.textContent = '';
+        showFor('ping');
+        backdrop.style.display = 'block';
+        modal.style.display = 'block';
+    }
+
+    function close() {
+        backdrop.style.display = 'none';
+        modal.style.display = 'none';
+        currentAgentId = null;
+    }
+
+    typeSel.addEventListener('change', function() { showFor(typeSel.value); });
+    closeBtn.addEventListener('click', close);
+    cancelBtn.addEventListener('click', close);
+    backdrop.addEventListener('click', close);
+
+    document.querySelectorAll('.js-cmd-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            open(btn.dataset.agentId, btn.dataset.hostname);
+        });
+    });
+
+    submitBtn.addEventListener('click', function() {
+        if (!currentAgentId) return;
+        var type = typeSel.value;
+        var params = {};
+        if (type === 'kill_process') {
+            var pid = document.getElementById('cmd-pid').value.trim();
+            if (!pid) { statusEl.style.color = 'var(--sev-critical)'; statusEl.textContent = 'PID is required'; return; }
+            if (pid.toLowerCase().indexOf('0x') === 0) {
+                params.pid = pid;
+            } else {
+                params.pid_decimal = parseInt(pid, 10);
+                if (isNaN(params.pid_decimal)) { statusEl.style.color = 'var(--sev-critical)'; statusEl.textContent = 'Invalid PID'; return; }
+            }
+        } else if (type === 'quarantine_file') {
+            var f = document.getElementById('cmd-file').value.trim();
+            if (!f) { statusEl.style.color = 'var(--sev-critical)'; statusEl.textContent = 'File path is required'; return; }
+            params.file_path = f;
+        }
+
+        statusEl.style.color = 'var(--text-muted)';
+        statusEl.textContent = 'Issuing command...';
+        submitBtn.disabled = true;
+
+        authFetch('/api/v1/agents/' + currentAgentId + '/commands', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command_type: type, parameters: params })
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            return res.json().then(function(b) { return { ok: res.ok, status: res.status, body: b }; });
+        }).then(function(r) {
+            if (!r) return;
+            submitBtn.disabled = false;
+            if (r.ok) {
+                statusEl.style.color = 'var(--sev-low)';
+                statusEl.textContent = 'Queued (id: ' + r.body.id.slice(0,8) + '). Agent will pick it up within ~10s.';
+            } else {
+                statusEl.style.color = 'var(--sev-critical)';
+                statusEl.textContent = 'Failed: ' + (r.body.detail || 'HTTP ' + r.status);
+            }
+        }).catch(function(err) {
+            submitBtn.disabled = false;
+            statusEl.style.color = 'var(--sev-critical)';
+            statusEl.textContent = 'Network error: ' + err.message;
+        });
+    });
+})();
+</script>
+{% endblock %}
+{% endif %}

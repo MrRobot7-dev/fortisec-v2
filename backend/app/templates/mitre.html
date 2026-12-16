@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}MITRE ATT&CK — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">MITRE ATT&amp;CK Coverage</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            ATT&amp;CK Coverage Heatmap
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            <span style="color:var(--text-primary);font-weight:600">{{ data.total_incidents }}</span> incidents across
+            <span style="color:var(--text-primary);font-weight:600">{{ data.tactics | length }}</span> tactics &middot;
+            last {{ data.window_days }} days
+        </div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:4px">
+        <a href="?days=7"  class="btn-v2 {{ 'btn-primary' if data.window_days == 7  else 'btn-ghost-v2' }}" style="text-decoration:none;padding:5px 12px;font-size:0.70rem">7d</a>
+        <a href="?days=30" class="btn-v2 {{ 'btn-primary' if data.window_days == 30 else 'btn-ghost-v2' }}" style="text-decoration:none;padding:5px 12px;font-size:0.70rem">30d</a>
+        <a href="?days=90" class="btn-v2 {{ 'btn-primary' if data.window_days == 90 else 'btn-ghost-v2' }}" style="text-decoration:none;padding:5px 12px;font-size:0.70rem">90d</a>
+    </div>
+</div>
+
+
+{# ── Legend ──────────────────────────────────────────────── #}
+<div style="display:flex;gap:14px;align-items:center;margin-bottom:16px;font-family:var(--font-mono);font-size:0.62rem;color:var(--text-muted);flex-wrap:wrap">
+    <span style="text-transform:uppercase;font-weight:700;letter-spacing:0.06em;color:var(--text-dim)">Intensity</span>
+    <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:14px;background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:3px"></span> No detections</span>
+    <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:14px;background:rgba(16,185,129,0.30);border:1px solid rgba(16,185,129,0.50);border-radius:3px"></span> 1–2</span>
+    <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:14px;background:rgba(234,179,8,0.35);border:1px solid rgba(234,179,8,0.55);border-radius:3px"></span> 3–9</span>
+    <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:14px;background:rgba(249,115,22,0.45);border:1px solid rgba(249,115,22,0.65);border-radius:3px"></span> 10–24</span>
+    <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:14px;background:rgba(244,63,94,0.55);border:1px solid rgba(244,63,94,0.75);border-radius:3px"></span> 25+</span>
+</div>
+
+
+{# ── Heatmap grid ────────────────────────────────────────── #}
+<div style="display:grid;grid-template-columns:repeat({{ data.tactics | length }}, minmax(170px, 1fr));gap:10px;overflow-x:auto;padding-bottom:10px">
+
+    {% for tactic in data.tactics %}
+    <div style="display:flex;flex-direction:column;gap:5px">
+        {# Column header (tactic name) #}
+        <div style="font-family:var(--font-mono);font-size:0.60rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-bright);padding:8px 10px;background:var(--accent-glow);border:1px solid var(--border-bright);border-radius:var(--radius-sm);text-align:center">
+            {{ tactic }}
+        </div>
+
+        {# Technique cells under this tactic #}
+        {% for tech in data.techniques if tech.tactic == tactic %}
+            {% set count = tech.count %}
+            {% if count == 0 %}
+                {% set bg = 'var(--bg-surface)' %}
+                {% set border = 'var(--border-dim)' %}
+                {% set color = 'var(--text-dim)' %}
+            {% elif count < 3 %}
+                {% set bg = 'rgba(16,185,129,0.18)' %}
+                {% set border = 'rgba(16,185,129,0.40)' %}
+                {% set color = 'var(--text-primary)' %}
+            {% elif count < 10 %}
+                {% set bg = 'rgba(234,179,8,0.25)' %}
+                {% set border = 'rgba(234,179,8,0.45)' %}
+                {% set color = 'var(--text-primary)' %}
+            {% elif count < 25 %}
+                {% set bg = 'rgba(249,115,22,0.40)' %}
+                {% set border = 'rgba(249,115,22,0.60)' %}
+                {% set color = 'var(--text-primary)' %}
+            {% else %}
+                {% set bg = 'rgba(244,63,94,0.50)' %}
+                {% set border = 'rgba(244,63,94,0.70)' %}
+                {% set color = 'var(--text-primary)' %}
+            {% endif %}
+
+            {% if count > 0 %}
+            <a href="/incidents?technique={{ tech.technique_id }}" style="text-decoration:none;display:block">
+            {% endif %}
+
+            <div style="background:{{ bg }};border:1px solid {{ border }};border-radius:var(--radius-sm);padding:9px 11px;cursor:{{ 'pointer' if count > 0 else 'default' }};transition:transform 0.12s,box-shadow 0.12s"
+                 {% if count > 0 %}onmouseover="this.style.transform='translateY(-1px)';this.style.boxShadow='0 4px 14px rgba(124,58,237,0.18)'" onmouseout="this.style.transform='';this.style.boxShadow='none'"{% endif %}
+                 title="{{ tech.full_name }}{% if count > 0 %} — {{ count }} incident{{ 's' if count != 1 else '' }}, max severity {{ tech.max_severity }}{% endif %}">
+
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
+                    <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;color:{{ color }};line-height:1.2;letter-spacing:0.02em">
+                        {{ tech.technique_id }}
+                    </div>
+                    {% if count > 0 %}
+                    <div style="font-family:var(--font-mono);font-size:0.74rem;font-weight:800;color:{{ color }}">
+                        {{ count }}
+                    </div>
+                    {% endif %}
+                </div>
+                <div style="font-family:var(--font-sans);font-size:0.70rem;color:{{ color }};opacity:0.88;margin-top:3px;line-height:1.3">
+                    {{ tech.technique_name }}
+                </div>
+            </div>
+
+            {% if count > 0 %}
+            </a>
+            {% endif %}
+        {% endfor %}
+    </div>
+    {% endfor %}
+
+</div>
+
+
+{# ── Empty-state if no techniques exist at all ───────────── #}
+{% if data.techniques | length == 0 %}
+<div style="text-align:center;padding:48px 24px;background:var(--bg-surface);border:1px dashed var(--border-dim);border-radius:var(--radius-lg);margin-top:14px">
+    <div style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:var(--text-primary);margin-bottom:6px">No MITRE techniques registered</div>
+    <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-muted)">Add entries to <span style="color:var(--accent-bright)">app/detection/mitre.py</span> to populate the heatmap.</div>
+</div>
+{% endif %}
+
+{% endblock %}

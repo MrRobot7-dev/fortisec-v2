@@ -1,0 +1,693 @@
+{# ════════════════════════════════════════════════════════════════════
+   partials/incident_detail.html
+   Slide-out detail panel for incident investigation.
+
+   SELF-INITIALIZING: attaches click handlers to all tr.clickable rows
+   via event delegation. Just {% include %} this partial on any page
+   that has an incidents table — no extra JS setup needed.
+
+   v2.1 visual upgrade — preserves every JS hook and global:
+   - #detail-backdrop, #detail-panel, #detail-close-btn, #detail-tabs
+   - #detail-badges, #detail-title, #detail-subtitle
+   - #tab-overview, #tab-evidence, #tab-timeline
+   - .detail-tab[data-tab="overview|evidence|timeline"]
+   - window.openDetailPanel / closeDetailPanel
+   - window._detailUpdateStatus / _respondAction / _respondActionInline / _loadProcessTree
+   ════════════════════════════════════════════════════════════════════ #}
+
+{# Backdrop #}
+<div id="detail-backdrop" style="display:none;position:fixed;inset:0;background:rgba(8,7,18,0.62);backdrop-filter:blur(2px);z-index:150"></div>
+
+{# Panel #}
+<div id="detail-panel" style="display:none;position:fixed;top:0;right:0;bottom:0;width:560px;max-width:100vw;background:var(--bg-base);border-left:1px solid var(--border-mid);z-index:200;flex-direction:column;box-shadow:-12px 0 48px rgba(0,0,0,0.55)">
+
+    {# Header #}
+    <div style="padding:18px 22px 14px;border-bottom:1px solid var(--border-dim);background:linear-gradient(180deg,var(--bg-surface) 0%,var(--bg-base) 100%);flex-shrink:0;position:relative">
+        <div style="position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--accent) 0%,var(--accent-bright) 50%,transparent 100%)"></div>
+
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px">
+            <div id="detail-badges" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"></div>
+            <button id="detail-close-btn"
+                    title="Close (Esc)"
+                    style="background:var(--bg-overlay);border:1px solid var(--border-dim);color:var(--text-secondary);cursor:pointer;width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1;flex-shrink:0;transition:all var(--transition-fast)">✕</button>
+        </div>
+
+        <div id="detail-title" style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:var(--text-primary);letter-spacing:-0.01em;line-height:1.3"></div>
+        <div id="detail-subtitle" style="font-family:var(--font-mono);font-size:0.70rem;color:var(--text-muted);margin-top:4px;letter-spacing:0.02em"></div>
+    </div>
+
+    {# Tabs #}
+    <div id="detail-tabs" style="display:flex;border-bottom:1px solid var(--border-dim);background:var(--bg-surface);flex-shrink:0">
+        <button class="detail-tab active" data-tab="overview" style="flex:1;padding:11px 0;background:none;border:none;border-bottom:2px solid var(--accent-bright);font-family:var(--font-mono);font-size:0.66rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-bright);cursor:pointer">Overview</button>
+        <button class="detail-tab" data-tab="evidence" style="flex:1;padding:11px 0;background:none;border:none;border-bottom:2px solid transparent;font-family:var(--font-mono);font-size:0.66rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted);cursor:pointer">Evidence</button>
+        <button class="detail-tab" data-tab="timeline" style="flex:1;padding:11px 0;background:none;border:none;border-bottom:2px solid transparent;font-family:var(--font-mono);font-size:0.66rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted);cursor:pointer">Timeline</button>
+    </div>
+
+    {# Body #}
+    <div style="flex:1;overflow-y:auto;padding:18px 22px">
+        <div id="tab-overview"></div>
+        <div id="tab-evidence" style="display:none"></div>
+        <div id="tab-timeline" style="display:none"></div>
+    </div>
+</div>
+
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// INCIDENT DETAIL — fully self-contained, self-initializing
+// v2.1: pill-based badges, tile-based boxes, .btn-v2 buttons
+// ═══════════════════════════════════════════════════════════════
+(function() {
+    'use strict';
+
+    // ── References ───────────────────────────────────────────
+    var backdrop = document.getElementById('detail-backdrop');
+    var panel    = document.getElementById('detail-panel');
+    var closeBtn = document.getElementById('detail-close-btn');
+    var tabsBar  = document.getElementById('detail-tabs');
+
+    // v2.1: pills for severity + status
+    var sevPill = { Critical:'pill-critical', High:'pill-high', Medium:'pill-medium', Low:'pill-low' };
+    var stPill  = { Open:'pill-critical', Investigating:'pill-medium', Resolved:'pill-low' };
+    var stNext  = { Open:{next:'Investigating',label:'Investigate'}, Investigating:{next:'Resolved',label:'Resolve'} };
+
+    // Detection rule → MITRE fallback (used if API doesn't return mitre_info)
+    var MITRE = {
+        // Original rules
+        'Encoded PowerShell Execution':            {id:'T1059.001', tactic:'Execution',           technique:'PowerShell'},
+        'Brute Force Attempt':                     {id:'T1110.001', tactic:'Credential Access',   technique:'Password Guessing'},
+        'Suspicious Parent-Child Execution':       {id:'T1204.002', tactic:'Execution',           technique:'Malicious File'},
+        'Token Elevation Detected':                {id:'T1134',     tactic:'Defense Evasion',     technique:'Token Manipulation'},
+        'Suspicious Service Installation':         {id:'T1543.003', tactic:'Persistence',         technique:'Windows Service'},
+        'Registry Persistence Detected':           {id:'T1547.001', tactic:'Persistence',         technique:'Registry Run Keys'},
+        'Threat Intel IOC Match':                  {id:'T1071',     tactic:'Command and Control', technique:'IOC Match'},
+        // Execution
+        'Cmd Shell Execution':                     {id:'T1059.003', tactic:'Execution',           technique:'Windows Command Shell'},
+        'Script Host Execution':                   {id:'T1059.005', tactic:'Execution',           technique:'Visual Basic'},
+        'Scheduled Task Created':                  {id:'T1053.005', tactic:'Execution',           technique:'Scheduled Task'},
+        // Persistence
+        'Local Account Created':                   {id:'T1136.001', tactic:'Persistence',         technique:'Local Account'},
+        'Startup Folder Modification':             {id:'T1547.009', tactic:'Persistence',         technique:'Shortcut Modification'},
+        'IFEO Hijack Detected':                    {id:'T1546.012', tactic:'Persistence',         technique:'IFEO Injection'},
+        // Privilege Escalation
+        'UAC Bypass Attempt':                      {id:'T1548.002', tactic:'Privilege Escalation', technique:'UAC Bypass'},
+        'Group Membership Modified':               {id:'T1098',     tactic:'Privilege Escalation', technique:'Account Manipulation'},
+        // Defense Evasion
+        'LOLBin: mshta.exe Abuse':                 {id:'T1218.005', tactic:'Defense Evasion',     technique:'Mshta'},
+        'LOLBin: regsvr32.exe Abuse':              {id:'T1218.010', tactic:'Defense Evasion',     technique:'Regsvr32'},
+        'LOLBin: rundll32.exe Abuse':              {id:'T1218.011', tactic:'Defense Evasion',     technique:'Rundll32'},
+        'Event Log Clearing':                      {id:'T1070.001', tactic:'Defense Evasion',     technique:'Clear Event Logs'},
+        'Security Tool Disabled':                  {id:'T1562.001', tactic:'Defense Evasion',     technique:'Disable Tools'},
+        // Credential Access
+        'LSASS Memory Dump Attempt':               {id:'T1003.001', tactic:'Credential Access',   technique:'LSASS Memory'},
+        'Browser Credential Theft Attempt':        {id:'T1555.003', tactic:'Credential Access',   technique:'Browser Credentials'},
+        // Discovery
+        'Reconnaissance Activity':                 {id:'T1033',     tactic:'Discovery',           technique:'System Owner/User'},
+        // Lateral Movement
+        'RDP Login Detected':                      {id:'T1021.001', tactic:'Lateral Movement',    technique:'RDP'},
+        // Collection
+        'Archive via Utility':                     {id:'T1560.001', tactic:'Collection',          technique:'Archive via Utility'},
+        // Command and Control
+        'Ingress Tool Transfer':                   {id:'T1105',     tactic:'Command and Control', technique:'Ingress Tool Transfer'},
+        // Impact
+        'Shadow Copy Deletion':                    {id:'T1490',     tactic:'Impact',              technique:'Inhibit Recovery'},
+        'Mass File Modification (Ransomware Signal)': {id:'T1486',  tactic:'Impact',              technique:'Data Encrypted'},
+        'Service Stop (Impact)':                   {id:'T1489',     tactic:'Impact',              technique:'Service Stop'}
+    };
+
+
+    // ── Helpers ──────────────────────────────────────────────
+    function safe(str) {
+        if (str == null) return '';
+        var d = document.createElement('div');
+        d.textContent = String(str);
+        return d.innerHTML;
+    }
+
+    function fmtFull(s) {
+        if (!s) return '—';
+        var d = new Date(s);
+        var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        var pad = function(n) { return String(n).padStart(2,'0'); };
+        return months[d.getMonth()] + ' ' + d.getDate() + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    function fmtShort(s) {
+        if (!s) return '—';
+        var d = new Date(s);
+        var pad = function(n) { return String(n).padStart(2,'0'); };
+        return pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    // Short UUID display: first 8 chars
+    function shortId(uuid) {
+        if (!uuid) return '—';
+        return String(uuid).slice(0, 8);
+    }
+
+    // v2.1: section header used inside tabs
+    function sectionH(label) {
+        return '<div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin:14px 0 8px;display:flex;align-items:center;gap:7px">' +
+               '<span style="width:3px;height:11px;background:var(--accent-bright);border-radius:2px;display:inline-block"></span>' +
+               safe(label) + '</div>';
+    }
+
+    // v2.1: stat card (used for First/Last Seen, etc.)
+    function statCard(label, value, opts) {
+        opts = opts || {};
+        return '<div style="background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:10px 12px' +
+               (opts.borderLeft ? ';border-left:3px solid ' + opts.borderLeft : '') + '">' +
+               '<div style="font-family:var(--font-mono);font-size:0.56rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">' + safe(label) + '</div>' +
+               '<div style="font-family:var(--font-mono);font-size:0.80rem;color:' + (opts.color || 'var(--text-primary)') + ';font-weight:' + (opts.weight || '500') + '">' + safe(value) + '</div>' +
+               '</div>';
+    }
+
+
+    // ── Open / Close ────────────────────────────────────────
+    function openPanel(incidentId) {
+        // v2: endpoint is /api/v1/incidents/{id} (no /detail suffix)
+        // v2: uses authFetch for Bearer token
+        authFetch('/api/v1/incidents/' + incidentId)
+            .then(function(res) {
+                if (res.status === 401) { window.location.href = '/login'; return; }
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
+            .then(function(data) {
+                if (!data) return;
+                renderDetail(data);
+                backdrop.style.display = 'block';
+                panel.style.display = 'flex';
+                switchTab('overview');
+            })
+            .catch(function(err) {
+                console.error('Detail panel error:', err);
+            });
+    }
+
+    function closePanel() {
+        backdrop.style.display = 'none';
+        panel.style.display = 'none';
+    }
+
+    window.openDetailPanel = openPanel;
+    window.closeDetailPanel = closePanel;
+
+
+    // ── Tab switching ───────────────────────────────────────
+    function switchTab(tabId) {
+        tabsBar.querySelectorAll('.detail-tab').forEach(function(btn) {
+            var isActive = btn.dataset.tab === tabId;
+            btn.style.borderBottomColor = isActive ? 'var(--accent-bright)' : 'transparent';
+            btn.style.color = isActive ? 'var(--accent-bright)' : 'var(--text-muted)';
+            btn.classList.toggle('active', isActive);
+        });
+        ['overview','evidence','timeline'].forEach(function(id) {
+            var el = document.getElementById('tab-' + id);
+            if (el) el.style.display = (id === tabId) ? 'block' : 'none';
+        });
+    }
+
+
+    // ── Render ───────────────────────────────────────────────
+    function renderDetail(data) {
+        var inc = data.incident;
+        var events = data.related_events || [];
+        // v2: field is "mitre_info", not "mitre"
+        // Fall back to local MITRE map if API doesn't return it
+        var mitre = data.mitre_info || MITRE[inc.rule_name] || null;
+        var meta = inc.incident_metadata || {};
+
+        // ── Header pills ─────────────────────────────────────
+        var bHtml =
+            '<span class="pill ' + (sevPill[inc.severity]||'pill-info') + '"><span class="pill-dot"></span>' + safe(inc.severity) + '</span>' +
+            '<span class="pill ' + (stPill[inc.status]||'pill-info') + '"><span class="pill-dot"></span>' + safe(inc.status) + '</span>';
+        if (mitre) {
+            bHtml += '<span class="pill pill-mitre">' + safe(mitre.id) + '</span>';
+        }
+        if (meta.retroactive) {
+            bHtml += '<span class="pill pill-medium" style="font-weight:700">RETRO HUNT</span>';
+        }
+        document.getElementById('detail-badges').innerHTML = bHtml;
+        document.getElementById('detail-title').textContent = inc.rule_name;
+        // v2: UUID IDs — show short form instead of padded integer
+        document.getElementById('detail-subtitle').textContent =
+            'INC-' + shortId(inc.id) + ' · Agent ' + shortId(inc.agent_id) + ' · ' + inc.event_count + ' events';
+
+
+        // ═══════════════════════════════════════════════════════════
+        // OVERVIEW TAB
+        // ═══════════════════════════════════════════════════════════
+        var ov = '';
+
+        // Time stat cards
+        ov += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">';
+        ov += statCard('First Seen', fmtFull(inc.first_seen), { color: 'var(--text-secondary)' });
+        ov += statCard('Last Seen',  fmtFull(inc.last_seen),  { color: 'var(--text-secondary)' });
+        ov += '</div>';
+
+        // Secondary row: severity + event count
+        ov += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">';
+        ov += statCard('Severity', inc.severity, {
+            color: 'var(--sev-' + (inc.severity || 'info').toLowerCase() + ')',
+            weight: '700',
+            borderLeft: 'var(--sev-' + (inc.severity || 'info').toLowerCase() + ')'
+        });
+        ov += statCard('Event Count', inc.event_count + ' correlated', { color: 'var(--text-primary)', weight: '600' });
+        ov += '</div>';
+
+        // MITRE box — violet accent (v2.1)
+        if (mitre) {
+            ov += sectionH('MITRE ATT&CK Mapping');
+            ov += '<div style="background:var(--accent-glow);border:1px solid var(--border-bright);border-radius:var(--radius-md);padding:12px 14px">';
+            ov += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-family:var(--font-mono);font-size:0.78rem">';
+            ov += '<div><div style="font-size:0.56rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:2px">Technique</div>';
+            ov += '<div style="color:var(--accent-bright);font-weight:700">' + safe(mitre.id) + '</div></div>';
+            ov += '<div><div style="font-size:0.56rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:2px">Tactic</div>';
+            ov += '<div style="color:var(--text-primary)">' + safe(mitre.tactic) + '</div></div>';
+            ov += '<div style="grid-column:1/-1"><div style="font-size:0.56rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:2px">Name</div>';
+            ov += '<div style="color:var(--text-primary)">' + safe(mitre.technique) + '</div></div>';
+            ov += '</div></div>';
+        }
+
+        // Metadata table
+        var metaKeys = Object.keys(meta).filter(function(k) { return meta[k] != null && meta[k] !== ''; });
+        if (metaKeys.length > 0) {
+            ov += sectionH('Incident Metadata');
+            ov += '<div style="background:var(--bg-surface);border-radius:var(--radius-md);border:1px solid var(--border-dim);overflow:hidden">';
+            metaKeys.forEach(function(k, i) {
+                var border = i < metaKeys.length - 1 ? 'border-bottom:1px solid var(--border-dim);' : '';
+                ov += '<div style="display:flex;padding:9px 12px;gap:10px;align-items:flex-start;' + border + '">';
+                ov += '<span style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.04em;color:var(--text-muted);min-width:120px;flex-shrink:0;text-transform:uppercase">' + safe(k.replace(/_/g,' ')) + '</span>';
+                ov += '<span style="font-family:var(--font-mono);font-size:0.76rem;color:var(--text-primary);word-break:break-all;line-height:1.4">' + safe(String(meta[k])) + '</span>';
+                ov += '</div>';
+            });
+            ov += '</div>';
+        }
+
+        // Status action button — analyst + admin only (backend enforces, UI hides for clarity)
+        var action = stNext[inc.status];
+        if (action && window.FORTISEC_CAN_INVESTIGATE) {
+            ov += sectionH('Workflow');
+            ov += '<button class="btn-v2 btn-primary" onclick="window._detailUpdateStatus(\'' + safe(inc.id) + '\',\'' + action.next + '\')" ';
+            ov += 'style="width:100%;justify-content:center">';
+            ov += action.label + ' Incident</button>';
+        }
+
+        // Response actions — derive a target PID/path from related events
+        // Only shown to analysts/admins (the backend enforces role checks, UI hides for clarity).
+        var firstEvent = events[0] || {};
+        var firstDet = firstEvent.details || {};
+        var actPid = firstDet.process_id || meta.process_id || null;
+        var actFile = firstDet.file_path || meta.file_path || meta.target_key || null;
+
+        if ((actPid || actFile) && window.FORTISEC_CAN_RESPOND) {
+            ov += sectionH('Response Actions');
+            ov += '<div style="background:var(--sev-high-bg);border:1px solid var(--sev-high-border);border-radius:var(--radius-md);padding:12px 14px">';
+            ov += '<div style="display:flex;gap:8px;flex-wrap:wrap">';
+
+            if (actPid) {
+                ov += '<button class="btn-v2 btn-danger" onclick="window._respondAction(\'' + safe(inc.agent_id) + '\',\'kill_process\',' + JSON.stringify({pid: actPid}) + ')">';
+                ov += 'Kill Process [' + safe(actPid) + ']</button>';
+            }
+            if (actFile) {
+                ov += '<button class="btn-v2 btn-warn" onclick="window._respondAction(\'' + safe(inc.agent_id) + '\',\'quarantine_file\',' + JSON.stringify({file_path: actFile}) + ')">';
+                ov += 'Quarantine File</button>';
+            }
+
+            ov += '</div>';
+            ov += '<div id="response-status" style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);margin-top:8px;min-height:14px"></div>';
+            ov += '</div>';
+        }
+
+        document.getElementById('tab-overview').innerHTML = ov;
+
+
+        // ═══════════════════════════════════════════════════════════
+        // EVIDENCE TAB
+        // ═══════════════════════════════════════════════════════════
+        var ev = '';
+        ev += sectionH('Related Events · ' + events.length + ' items · Agent ' + shortId(inc.agent_id));
+
+        if (events.length === 0) {
+            ev += '<div style="text-align:center;color:var(--text-muted);padding:32px;font-family:var(--font-mono);font-size:0.78rem;background:var(--bg-surface);border:1px dashed var(--border-dim);border-radius:var(--radius-md)">No matching events in time window</div>';
+        } else {
+            events.forEach(function(e, idx) {
+                var det = e.details || {};
+                var sevScore = e.severity_score || 0;
+                var sevColor = sevScore >= 80 ? 'var(--sev-critical)' : sevScore >= 60 ? 'var(--sev-high)' : sevScore >= 30 ? 'var(--sev-medium)' : 'var(--text-dim)';
+                var sevBorder = sevScore >= 80 ? 'var(--sev-critical)' : sevScore >= 60 ? 'var(--sev-high)' : sevScore >= 30 ? 'var(--sev-medium)' : 'var(--border-dim)';
+
+                ev += '<div style="background:var(--bg-surface);border:1px solid var(--border-dim);border-left:3px solid ' + sevBorder + ';border-radius:var(--radius-md);padding:11px 13px;margin-bottom:8px">';
+
+                // Row 1: timestamp + badges + score
+                ev += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:7px;flex-wrap:wrap">';
+                ev += '<span style="font-family:var(--font-mono);font-size:0.66rem;color:var(--text-muted);font-weight:600">' + safe(fmtShort(e.timestamp)) + '</span>';
+                if (e.event_type) {
+                    ev += '<span class="pill pill-info" style="font-size:0.56rem;padding:2px 8px">' + safe(e.event_type) + '</span>';
+                }
+                if (det.event_id) {
+                    ev += '<span class="pill pill-neutral" style="font-size:0.56rem;padding:2px 8px">ID ' + safe(det.event_id) + '</span>';
+                }
+                if (sevScore > 0) {
+                    ev += '<span style="font-family:var(--font-mono);font-size:0.66rem;font-weight:700;color:' + sevColor + ';margin-left:auto">' + sevScore.toFixed(1) + '</span>';
+                }
+                ev += '</div>';
+
+                // Row 2: key fields (process, user, source IP)
+                var fields = [];
+                if (det.process_name) fields.push(['Process', det.process_name]);
+                if (det.parent_process_name || det.parent_process) fields.push(['Parent', det.parent_process_name || det.parent_process]);
+                var _user = det.subject_user_name || det.user || det.username || '';
+                if (!_user || _user === '-') _user = det.target_user_name || '';
+                if (_user && _user !== '-') fields.push(['User', _user]);
+                if (det.source_ip || det.ip_address) fields.push(['Source IP', det.source_ip || det.ip_address]);
+                if (det.target_object || det.object_name) fields.push(['Target', det.target_object || det.object_name]);
+
+                if (fields.length > 0) {
+                    ev += '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:6px">';
+                    fields.forEach(function(f) {
+                        ev += '<div style="font-family:var(--font-mono);font-size:0.66rem">';
+                        ev += '<span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">' + safe(f[0]) + '</span> ';
+                        ev += '<span style="color:var(--text-secondary)">' + safe(f[1]) + '</span>';
+                        ev += '</div>';
+                    });
+                    ev += '</div>';
+                }
+
+                // Row 3: message
+                if (det.message) {
+                    ev += '<div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--text-secondary);word-break:break-all;margin-bottom:6px;line-height:1.45">' + safe(det.message) + '</div>';
+                }
+
+                // Row 4: command line
+                if (det.command_line) {
+                    ev += '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-secondary);padding:7px 10px;background:var(--bg-void);border:1px solid var(--border-dim);border-radius:var(--radius-sm);word-break:break-all;margin-bottom:6px">';
+                    ev += '<span style="color:var(--accent-bright)">$</span> ' + safe(det.command_line) + '</div>';
+                }
+
+                // Row 5: action buttons (analyst + admin only) — kill / quarantine
+                if (window.FORTISEC_CAN_RESPOND) {
+                    var hasAction = false;
+                    var actionRow = '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">';
+                    if (det.event_id === 4688 && det.process_id) {
+                        var pidParam = JSON.stringify({pid: det.process_id});
+                        actionRow += '<button class="btn-v2 btn-danger" onclick="window._respondActionInline(\'' + safe(inc.agent_id) + '\',\'kill_process\',' + pidParam + ',this)" '
+                          + 'style="padding:4px 10px;font-size:0.62rem">'
+                          + 'Kill PID ' + safe(det.process_id) + '</button>';
+                        hasAction = true;
+                    }
+                    if (det.file_path) {
+                        var fileParam = JSON.stringify({file_path: det.file_path});
+                        actionRow += '<button class="btn-v2 btn-warn" onclick="window._respondActionInline(\'' + safe(inc.agent_id) + '\',\'quarantine_file\',' + fileParam + ',this)" '
+                          + 'style="padding:4px 10px;font-size:0.62rem">'
+                          + 'Quarantine File</button>';
+                        hasAction = true;
+                    }
+                    actionRow += '</div>';
+                    if (hasAction) ev += actionRow;
+                }
+
+                // Row 6: expandable raw JSON + process tree
+                var jsonId = 'ev-json-' + idx;
+                var treeId = 'ev-tree-' + idx;
+                ev += '<div style="margin-top:6px;display:flex;gap:14px">';
+                ev += '<button onclick="var el=document.getElementById(\'' + jsonId + '\');el.style.display=el.style.display===\'none\'?\'block\':\'none\'" style="background:none;border:none;font-family:var(--font-mono);font-size:0.62rem;color:var(--text-dim);cursor:pointer;padding:0;text-decoration:underline">Raw JSON</button>';
+                if (det.event_id === 4688 && e.id) {
+                    ev += '<button onclick="window._loadProcessTree(\'' + safe(e.id) + '\',\'' + treeId + '\',\'' + safe(inc.agent_id) + '\')" style="background:none;border:none;font-family:var(--font-mono);font-size:0.62rem;color:var(--accent-bright);cursor:pointer;padding:0;text-decoration:underline">Process Tree</button>';
+                }
+                ev += '</div>';
+                ev += '<pre id="' + jsonId + '" style="display:none;font-family:var(--font-mono);font-size:0.65rem;color:var(--text-muted);background:var(--bg-void);border:1px solid var(--border-dim);padding:10px;border-radius:var(--radius-sm);margin-top:6px;max-height:200px;overflow-y:auto;white-space:pre-wrap;word-break:break-all">' + safe(JSON.stringify(det, null, 2)) + '</pre>';
+                ev += '<div id="' + treeId + '" style="display:none;margin-top:6px"></div>';
+
+                ev += '</div>';
+            });
+        }
+
+        document.getElementById('tab-evidence').innerHTML = ev;
+
+
+        // ═══════════════════════════════════════════════════════════
+        // TIMELINE TAB
+        // ═══════════════════════════════════════════════════════════
+        var tl = '';
+        tl += sectionH('Incident Timeline');
+
+        var sevColor = 'var(--sev-' + (inc.severity || 'info').toLowerCase() + ')';
+        var stColor = inc.status === 'Resolved' ? 'var(--sev-low)' : inc.status === 'Investigating' ? 'var(--sev-medium)' : 'var(--sev-critical)';
+
+        var nodes = [
+            { time: inc.first_seen, label: 'Incident Created', desc: 'Rule: ' + inc.rule_name, color: sevColor }
+        ];
+        var extra = Math.min(inc.event_count - 1, 3);
+        for (var i = 0; i < extra; i++) {
+            nodes.push({ time: null, label: 'Event #' + (i+2) + ' correlated', desc: 'Grouped into incident', color: 'var(--text-dim)' });
+        }
+        if (inc.event_count > 4) {
+            nodes.push({ time: null, label: '+' + (inc.event_count - 4) + ' more events', desc: 'See Evidence tab', color: 'var(--text-dim)' });
+        }
+        nodes.push({ time: inc.last_seen, label: 'Last Activity', desc: 'Status: ' + inc.status, color: stColor });
+
+        tl += '<div style="background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:14px 16px">';
+        nodes.forEach(function(nd, idx) {
+            tl += '<div style="display:flex;gap:14px">';
+            tl += '<div style="display:flex;flex-direction:column;align-items:center;width:14px">';
+            tl += '<div style="width:10px;height:10px;border-radius:50%;background:' + nd.color + ';flex-shrink:0;box-shadow:0 0 0 2px var(--bg-surface),0 0 0 3px ' + nd.color + '40"></div>';
+            if (idx < nodes.length - 1) tl += '<div style="width:1px;flex:1;background:var(--border-mid);margin:6px 0 0 0;min-height:18px"></div>';
+            tl += '</div>';
+            tl += '<div style="padding-bottom:' + (idx < nodes.length - 1 ? '14px' : '0') + ';flex:1">';
+            tl += '<div style="font-family:var(--font-sans);font-size:0.84rem;font-weight:600;color:var(--text-primary);line-height:1.3">' + safe(nd.label) + '</div>';
+            tl += '<div style="font-family:var(--font-mono);font-size:0.66rem;color:var(--text-muted);margin-top:2px">' + safe(nd.desc) + '</div>';
+            if (nd.time) tl += '<div style="font-family:var(--font-mono);font-size:0.62rem;color:var(--text-dim);margin-top:3px">' + safe(fmtFull(nd.time)) + '</div>';
+            tl += '</div></div>';
+        });
+        tl += '</div>';
+
+        document.getElementById('tab-timeline').innerHTML = tl;
+    }
+
+
+    // ── Status update from panel (uses authFetch + JSON body) ──
+    window._detailUpdateStatus = function(id, newStatus) {
+        authFetch('/api/v1/incidents/' + id + '/status', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus })
+        })
+        .then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            window.location.reload();
+        })
+        .catch(function(err) {
+            console.error('Status update error:', err);
+        });
+    };
+
+
+    // ── Response action issuer (inline, used by per-event buttons) ──
+    // Replaces the clicked button with a status pill so feedback stays
+    // attached to the row the analyst acted on.
+    window._respondActionInline = function(agentId, commandType, parameters, btn) {
+        var label = commandType === 'kill_process' ? 'kill the process' : 'quarantine the file';
+        if (!confirm('Issue ' + commandType + '? This will ' + label + ' on the agent.')) return;
+
+        var origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Queuing...';
+        btn.style.opacity = '0.6';
+
+        authFetch('/api/v1/agents/' + agentId + '/commands', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command_type: commandType, parameters: parameters })
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            if (res.status === 403) {
+                btn.style.borderColor = 'var(--sev-high)';
+                btn.style.color = 'var(--sev-high)';
+                btn.textContent = 'Forbidden (admin only)';
+                return;
+            }
+            return res.json().then(function(b) { return { ok: res.ok, body: b, status: res.status }; });
+        }).then(function(r) {
+            if (!r) return;
+            if (r.ok) {
+                btn.style.borderColor = 'var(--sev-low)';
+                btn.style.color = 'var(--sev-low)';
+                btn.textContent = '✓ Queued';
+            } else {
+                btn.style.borderColor = 'var(--sev-high)';
+                btn.style.color = 'var(--sev-high)';
+                btn.textContent = 'Failed: ' + (r.body.detail || 'HTTP ' + r.status);
+                setTimeout(function() {
+                    btn.disabled = false;
+                    btn.style.opacity = '1';
+                    btn.textContent = origText;
+                }, 4000);
+            }
+        }).catch(function(err) {
+            btn.style.borderColor = 'var(--sev-high)';
+            btn.style.color = 'var(--sev-high)';
+            btn.textContent = 'Error: ' + err.message;
+        });
+    };
+
+
+    // ── Response action issuer ───────────────────────────────
+    window._respondAction = function(agentId, commandType, parameters) {
+        var statusEl = document.getElementById('response-status');
+        if (!statusEl) return;
+        var label = commandType === 'kill_process' ? 'kill the process' : 'quarantine the file';
+        if (!confirm('Issue ' + commandType + '? This will ' + label + ' on the agent.')) return;
+
+        statusEl.style.color = 'var(--text-muted)';
+        statusEl.textContent = 'Issuing command...';
+
+        authFetch('/api/v1/agents/' + agentId + '/commands', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command_type: commandType, parameters: parameters })
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            if (res.status === 403) {
+                statusEl.style.color = 'var(--sev-high)';
+                statusEl.textContent = 'Forbidden — insufficient privileges.';
+                return;
+            }
+            return res.json().then(function(b) { return { ok: res.ok, body: b, status: res.status }; });
+        }).then(function(r) {
+            if (!r) return;
+            if (r.ok) {
+                statusEl.style.color = 'var(--sev-low)';
+                statusEl.textContent = 'Queued (id: ' + r.body.id.slice(0,8) + '). Agent will pick up within ~10s.';
+            } else {
+                statusEl.style.color = 'var(--sev-high)';
+                statusEl.textContent = 'Failed: ' + (r.body.detail || 'HTTP ' + r.status);
+            }
+        }).catch(function(err) {
+            statusEl.style.color = 'var(--sev-high)';
+            statusEl.textContent = 'Network error: ' + err.message;
+        });
+    };
+
+
+    // ── Process Tree loader ───────────────────────────────────
+    // Accepts optional agentId — if provided, admins see a "kill" link
+    // next to every PID in the tree (including ancestors and children).
+    window._loadProcessTree = function(eventId, containerId, agentId) {
+        var container = document.getElementById(containerId);
+        if (!container) return;
+
+        // Toggle off if already visible
+        if (container.style.display === 'block') {
+            container.style.display = 'none';
+            return;
+        }
+
+        container.style.display = 'block';
+        container.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-dim);padding:8px">Loading tree...</div>';
+
+        function killLink(pid) {
+            if (!window.FORTISEC_CAN_RESPOND || !agentId || !pid) return '';
+            var p = JSON.stringify({pid: pid});
+            return ' <a href="javascript:void(0)" onclick="window._respondActionInline(\'' + safe(agentId) + '\',\'kill_process\',' + p + ',this);return false" '
+                 + 'style="color:var(--sev-high);text-decoration:none;font-size:0.60rem;margin-left:4px;padding:1px 6px;border:1px solid var(--sev-high);border-radius:var(--radius-sm)">kill</a>';
+        }
+
+        authFetch('/api/v1/events/' + eventId + '/process-tree')
+            .then(function(res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
+            .then(function(data) {
+                var html = '<div style="background:var(--bg-void);border:1px solid var(--border-dim);border-radius:var(--radius-sm);padding:11px;font-family:var(--font-mono);font-size:0.68rem">';
+                html += '<div style="font-size:0.56rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:7px">Process Ancestry</div>';
+
+                // Render ancestors (top = root, bottom = parent)
+                var ancestors = data.ancestors || [];
+                for (var i = ancestors.length - 1; i >= 0; i--) {
+                    var indent = (ancestors.length - 1 - i) * 16;
+                    html += '<div style="padding-left:' + indent + 'px;color:var(--text-muted);margin-bottom:2px">';
+                    html += '<span style="color:var(--text-dim)">&#9492;&#9472;</span> ';
+                    html += safe(ancestors[i].process_name || '(unknown)');
+                    if (ancestors[i].pid) html += ' <span style="color:var(--text-dim)">[' + safe(ancestors[i].pid) + ']</span>';
+                    html += killLink(ancestors[i].pid);
+                    html += '</div>';
+                }
+
+                // Target process (highlighted)
+                var tgt = data.target || {};
+                var tIndent = ancestors.length * 16;
+                html += '<div style="padding-left:' + tIndent + 'px;color:var(--accent-bright);font-weight:600;margin:3px 0">';
+                html += '<span style="color:var(--accent-bright)">&#9492;&#9472;</span> ';
+                html += safe(tgt.process_name || '(unknown)');
+                if (tgt.pid) html += ' <span style="opacity:0.7">[' + safe(tgt.pid) + ']</span>';
+                if (tgt.user) html += ' <span style="color:var(--text-muted)">(' + safe(tgt.user) + ')</span>';
+                html += killLink(tgt.pid);
+                html += '</div>';
+
+                // Children
+                var children = tgt.children || [];
+                if (children.length > 0) {
+                    for (var c = 0; c < children.length; c++) {
+                        var cIndent = (ancestors.length + 1) * 16;
+                        html += '<div style="padding-left:' + cIndent + 'px;color:var(--text-secondary);margin-bottom:1px">';
+                        html += '<span style="color:var(--text-dim)">&#9492;&#9472;</span> ';
+                        html += safe(children[c].process_name || '(unknown)');
+                        if (children[c].pid) html += ' <span style="color:var(--text-dim)">[' + safe(children[c].pid) + ']</span>';
+                        html += killLink(children[c].pid);
+                        html += '</div>';
+                    }
+                }
+
+                html += '</div>';
+                container.innerHTML = html;
+            })
+            .catch(function(err) {
+                container.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--sev-high);padding:8px">Failed to load tree: ' + safe(err.message) + '</div>';
+            });
+    };
+
+
+    // ── Event listeners ─────────────────────────────────────
+
+    closeBtn.addEventListener('click', closePanel);
+    backdrop.addEventListener('click', closePanel);
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && panel.style.display === 'flex') closePanel();
+    });
+
+    // Hover state on close button
+    closeBtn.addEventListener('mouseenter', function() {
+        closeBtn.style.background = 'var(--bg-hover)';
+        closeBtn.style.color = 'var(--text-primary)';
+        closeBtn.style.borderColor = 'var(--border-mid)';
+    });
+    closeBtn.addEventListener('mouseleave', function() {
+        closeBtn.style.background = 'var(--bg-overlay)';
+        closeBtn.style.color = 'var(--text-secondary)';
+        closeBtn.style.borderColor = 'var(--border-dim)';
+    });
+
+    tabsBar.addEventListener('click', function(e) {
+        var btn = e.target.closest('.detail-tab');
+        if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
+    });
+
+    // ── AUTO-ATTACH: click any incident row on any page ─────
+    // v2: UUID-safe — no parseInt, just pass the string ID directly
+    document.addEventListener('click', function(e) {
+        if (e.target.closest('.action-group')) return;
+        if (e.target.closest('.js-status-btn')) return;
+
+        var row = e.target.closest('tr.clickable[data-incident-id]');
+        if (row) {
+            e.preventDefault();
+            var id = row.dataset.incidentId;
+            if (id) openPanel(id);
+        }
+    });
+
+})();
+</script>

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Account - FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Account</span>
+{% endblock %}
+
+{% block content %}
+
+<div style="max-width:560px">
+    <div style="margin-bottom:18px">
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);margin-bottom:4px">
+            Account Settings
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Signed in as <span class="mono">{{ user.email }}</span>
+        </div>
+    </div>
+
+    <div style="background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:18px">
+        <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:12px">
+            Change password
+        </div>
+
+        <form id="password-form" style="display:grid;gap:12px">
+            <div>
+                <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Current password</label>
+                <input id="current-password" type="password" required autocomplete="current-password"
+                       style="width:100%;padding:10px 12px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-sans);font-size:0.88rem">
+            </div>
+
+            <div>
+                <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">New password</label>
+                <input id="new-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"
+                       style="width:100%;padding:10px 12px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-sans);font-size:0.88rem">
+            </div>
+
+            <div>
+                <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Confirm new password</label>
+                <input id="confirm-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"
+                       style="width:100%;padding:10px 12px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-sans);font-size:0.88rem">
+            </div>
+
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button id="password-submit" type="submit" class="btn-v2 btn-primary">Update password</button>
+                <span id="password-status" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted)"></span>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+    'use strict';
+
+    var form = document.getElementById('password-form');
+    var btn = document.getElementById('password-submit');
+    var statusEl = document.getElementById('password-status');
+
+    function setStatus(msg, ok) {
+        statusEl.textContent = msg || '';
+        statusEl.style.color = ok === true ? 'var(--sev-low)'
+                             : ok === false ? 'var(--sev-critical)'
+                             : 'var(--text-muted)';
+    }
+
+    form.addEventListener('submit', function(e) {
+        e.preventDefault();
+
+        var currentPassword = document.getElementById('current-password').value;
+        var newPassword = document.getElementById('new-password').value;
+        var confirmPassword = document.getElementById('confirm-password').value;
+
+        if (newPassword !== confirmPassword) {
+            setStatus('New passwords do not match.', false);
+            return;
+        }
+
+        btn.disabled = true;
+        setStatus('Updating...');
+
+        authFetch('/api/v1/users/me/password', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                current_password: currentPassword,
+                new_password: newPassword
+            })
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            if (res.status === 204) {
+                form.reset();
+                setStatus('Password updated.', true);
+                return;
+            }
+            return res.json().then(function(body) {
+                var detail = body.detail || ('HTTP ' + res.status);
+                if (Array.isArray(detail)) detail = detail.map(function(d) { return d.msg; }).join(', ');
+                setStatus('Failed: ' + detail, false);
+            });
+        }).catch(function(err) {
+            setStatus('Network error: ' + err.message, false);
+        }).finally(function() {
+            btn.disabled = false;
+        });
+    });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Attack Chains — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Attack Chains</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Attack Chains
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Multi-incident kill-chain reconstructions produced by the correlation engine
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+        {% if critical_chain_count > 0 %}
+        <span class="pill pill-critical"><span class="pill-dot"></span>{{ critical_chain_count }} Critical</span>
+        {% endif %}
+        <span class="pill pill-info">{{ total_count }} Total</span>
+    </div>
+</div>
+
+
+{# ── Empty state ─────────────────────────────────────────── #}
+{% if not chains %}
+<div style="border:1px dashed var(--border-bright);border-radius:var(--radius-lg);padding:48px 24px;text-align:center;color:var(--text-muted)">
+    <div style="font-size:1.05rem;font-weight:600;color:var(--text-secondary);margin-bottom:6px">No attack chains yet</div>
+    <div style="font-size:0.86rem;line-height:1.5;max-width:480px;margin:0 auto">
+        Chains appear when the correlation engine spots multi-incident patterns
+        on a single agent. Run the demo kill-chain script or wait for organic
+        activity — the worker scans every 30 seconds.
+    </div>
+</div>
+{% endif %}
+
+
+{# ── Chains table ────────────────────────────────────────── #}
+{% if chains %}
+<div style="overflow-x:auto">
+    <table class="table-v2">
+        <thead>
+            <tr>
+                <th>Severity</th>
+                <th>Chain</th>
+                <th>Agent</th>
+                <th class="num">Incidents</th>
+                <th>Tactics</th>
+                <th>First Seen</th>
+                <th>Last Seen</th>
+                <th>Status</th>
+                <th style="text-align:right">View</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for chain in chains %}
+            <tr class="clickable" onclick="window.location='/chains/{{ chain.id }}'">
+                <td>
+                    <span class="pill pill-{{ chain.severity | lower }}"><span class="pill-dot"></span>{{ chain.severity }}</span>
+                </td>
+                <td style="font-weight:600;color:var(--text-primary)">
+                    {{ chain.chain_name }}
+                    {% if chain.description %}
+                    <div style="font-size:0.74rem;color:var(--text-muted);font-weight:400;margin-top:2px;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ chain.description }}</div>
+                    {% endif %}
+                </td>
+                <td><span class="mono" style="font-size:0.74rem;color:var(--text-muted)">{{ chain.agent_id | string | truncate(8, True, '') }}…</span></td>
+                <td class="num" style="font-family:var(--font-mono);text-align:right;color:var(--text-secondary)">{{ incident_counts.get(chain.id, 0) }}</td>
+                <td>
+                    {% for tactic in (chain.mitre_tactics or [])[:4] %}
+                    <span class="pill pill-mitre" style="margin:1px 2px 1px 0">{{ tactic }}</span>
+                    {% endfor %}
+                    {% if (chain.mitre_tactics or []) | length > 4 %}
+                    <span style="font-size:0.7rem;color:var(--text-muted)">+{{ (chain.mitre_tactics | length) - 4 }}</span>
+                    {% endif %}
+                </td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ chain.first_seen.strftime('%m-%d %H:%M') if chain.first_seen else '—' }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ chain.last_seen.strftime('%m-%d %H:%M') if chain.last_seen else '—' }}</td>
+                <td>
+                    <span class="pill {% if chain.status == 'Open' %}pill-critical{% elif chain.status == 'Investigating' %}pill-medium{% else %}pill-low{% endif %}">
+                        <span class="pill-dot"></span>{{ chain.status }}
+                    </span>
+                </td>
+                <td style="text-align:right">
+                    <a href="/chains/{{ chain.id }}" class="btn-v2 btn-ghost-v2" onclick="event.stopPropagation()">
+                        Open
+                    </a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% endblock %}

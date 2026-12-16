@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in — FortiSec EDR</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&family=Syne:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="auth-wrap">
+
+    {# ── LEFT — sign-in form ──────────────────────────── #}
+    <div class="auth-left">
+        <div class="auth-brand">
+            <div class="auth-brand-mark">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2L2 7v5c0 5.25 4.2 10.15 10 11.35C17.8 22.15 22 17.25 22 12V7L12 2z"/>
+                </svg>
+            </div>
+            <div>
+                <div class="auth-brand-text">Forti<span>Sec</span></div>
+                <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.10em;color:var(--accent-bright);text-transform:uppercase">EDR Console</div>
+            </div>
+        </div>
+
+        <div class="auth-form-wrap">
+            <h1 class="auth-h1">Sign in</h1>
+            <p class="auth-sub">
+                Welcome back. Sign in with your analyst credentials to access the operations centre.
+            </p>
+
+            <div class="auth-error" id="login-error" style="display:none"></div>
+
+            <form id="login-form" onsubmit="return handleLogin(event)">
+                <div class="auth-field">
+                    <label class="auth-label" for="email">Email</label>
+                    <input class="auth-input" type="email" id="email" name="email"
+                           placeholder="analyst@company.com" required autocomplete="email" autofocus>
+                </div>
+                <div class="auth-field">
+                    <label class="auth-label" for="password">Password</label>
+                    <input class="auth-input" type="password" id="password" name="password"
+                           placeholder="Enter your password" required autocomplete="current-password">
+                </div>
+                <button class="auth-submit" type="submit" id="login-btn">Sign in</button>
+            </form>
+
+            <div class="auth-footer">
+                <span>FortiSec EDR &middot; v2.1</span>
+                <span>Self-hosted &middot; Open architecture</span>
+            </div>
+        </div>
+    </div>
+
+    {# ── RIGHT — feature panel ────────────────────────── #}
+    <div class="auth-right">
+        <div class="auth-feature-card">
+            <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 10px;background:var(--accent-glow);border:1px solid var(--border-bright);border-radius:20px;margin-bottom:18px">
+                <span class="pill-dot" style="background:var(--accent-bright)"></span>
+                <span style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-bright)">Singularity-class detection</span>
+            </div>
+
+            <div class="auth-feature-h">
+                Endpoint detection,<br>investigation, and response &mdash; in one console.
+            </div>
+
+            <p class="auth-feature-p">
+                Behavioural rules across the full MITRE ATT&amp;CK kill-chain, live threat-intelligence
+                ingestion, retroactive hunting, and one-click response actions.
+            </p>
+
+            <ul class="auth-feature-list">
+                <li>29 detection rules &middot; ~36 MITRE techniques mapped</li>
+                <li>Live URLhaus &amp; ThreatFox feeds (10K+ active IOCs)</li>
+                <li>Process-tree-aware detection with full ancestry</li>
+                <li>Bidirectional command channel &middot; kill / quarantine</li>
+                <li>Retroactive 30-day hunt on every IOC added</li>
+            </ul>
+        </div>
+    </div>
+
+</div>
+
+<script>
+async function handleLogin(e) {
+    e.preventDefault();
+    var btn = document.getElementById('login-btn');
+    var errEl = document.getElementById('login-error');
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+    errEl.style.display = 'none';
+
+    try {
+        var res = await fetch('/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: document.getElementById('email').value,
+                password: document.getElementById('password').value,
+            }),
+        });
+
+        if (!res.ok) {
+            var data = await res.json();
+            throw new Error(data.detail || 'Login failed');
+        }
+
+        var tokens = await res.json();
+
+        // Store token in localStorage
+        localStorage.setItem('fortisec_token', tokens.access_token);
+
+        // Also set as a cookie so Jinja2 template routes can read it
+        document.cookie = 'fortisec_token=' + tokens.access_token + '; path=/; SameSite=Strict';
+
+        // Redirect to dashboard
+        window.location.href = '/dashboard';
+
+    } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+    }
+}
+</script>
+</body>
+</html>

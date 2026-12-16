@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+
+{% block title %}IOCs — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Threat Intelligence</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Indicators of Compromise
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            <span style="color:var(--text-primary);font-weight:600">{{ stats.total_active }}</span> active &middot;
+            <span style="color:var(--text-primary);font-weight:600">{{ stats.total_hits }}</span> total hits
+        </div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="pill pill-info">SHA-256 {{ stats.by_type.sha256 }}</span>
+        <span class="pill pill-info">MD5 {{ stats.by_type.md5 }}</span>
+        <span class="pill pill-info">IP {{ stats.by_type.ip }}</span>
+        <span class="pill pill-info">Domain {{ stats.by_type.domain }}</span>
+        {% if user and user.role in ['admin', 'analyst'] %}
+        <button id="refresh-feeds-btn" class="btn-v2 btn-primary" style="margin-left:6px">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+            Refresh Feeds
+        </button>
+        {% endif %}
+    </div>
+</div>
+<div id="refresh-status" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);margin-bottom:12px;min-height:18px"></div>
+
+
+{# ── Add IOC form (analyst + admin only) ──────────────── #}
+{% if user and user.role in ['admin', 'analyst'] %}
+<div style="background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:16px 18px;margin-bottom:16px">
+    <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px">Add Indicator</div>
+    <form id="ioc-form" style="display:grid;grid-template-columns:120px 1fr 130px 130px auto;gap:10px;align-items:end">
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Type</label>
+            <select id="ioc-type" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="sha256">sha256</option>
+                <option value="md5">md5</option>
+                <option value="ip">ip</option>
+                <option value="domain">domain</option>
+            </select>
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Value</label>
+            <input id="ioc-value" type="text" placeholder="e.g. 44d88612fea8a8f36de82e1278abb02f" required
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Severity</label>
+            <select id="ioc-severity" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="Critical">Critical</option>
+                <option value="High" selected>High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+            </select>
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Source</label>
+            <input id="ioc-source" type="text" value="manual" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <button type="submit" class="btn-v2 btn-primary" style="height:36px">Add</button>
+    </form>
+    <div id="ioc-form-status" style="margin-top:10px;font-family:var(--font-mono);font-size:0.72rem"></div>
+</div>
+{% endif %}
+
+
+{# ── Filter bar ────────────────────────────────────────── #}
+<form method="get" action="/iocs" id="filter-form" style="background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:12px 16px;margin-bottom:14px">
+    <div style="display:grid;grid-template-columns:1fr 160px 180px 130px auto auto;gap:10px;align-items:end">
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Search value</label>
+            <input type="text" name="q" value="{{ filters.q }}" placeholder="e.g. qiv7moren, 37.107, abc1234"
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Type</label>
+            <select name="ioc_type" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="">All ({{ stats.total_active }})</option>
+                <option value="sha256" {% if filters.ioc_type == 'sha256' %}selected{% endif %}>SHA-256 ({{ stats.by_type.sha256 }})</option>
+                <option value="md5"    {% if filters.ioc_type == 'md5' %}selected{% endif %}>MD5 ({{ stats.by_type.md5 }})</option>
+                <option value="ip"     {% if filters.ioc_type == 'ip' %}selected{% endif %}>IP ({{ stats.by_type.ip }})</option>
+                <option value="domain" {% if filters.ioc_type == 'domain' %}selected{% endif %}>Domain ({{ stats.by_type.domain }})</option>
+            </select>
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Source</label>
+            <select name="source" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="">All sources</option>
+                {% for src, cnt in sources %}
+                <option value="{{ src }}" {% if filters.source == src %}selected{% endif %}>{{ src }} ({{ cnt }})</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase">Sort</label>
+            <select name="sort" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="last_seen" {% if filters.sort == 'last_seen' %}selected{% endif %}>Newest</option>
+                <option value="hits"      {% if filters.sort == 'hits' %}selected{% endif %}>Most hits</option>
+                <option value="value"     {% if filters.sort == 'value' %}selected{% endif %}>A-Z</option>
+            </select>
+        </div>
+        <button type="submit" class="btn-v2 btn-primary" style="height:36px">Apply</button>
+        <a href="/iocs" class="btn-v2 btn-ghost-v2" style="height:36px;text-decoration:none">Clear</a>
+    </div>
+</form>
+
+
+{# ── Result summary ───────────────────────────────────── #}
+<div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--font-mono);font-size:0.70rem;color:var(--text-muted);margin-bottom:8px">
+    <span>
+        {% if filtered_total > 0 %}
+        Showing <span style="color:var(--text-primary);font-weight:600">{{ showing_from }}–{{ showing_to }}</span>
+        of <span style="color:var(--text-primary);font-weight:600">{{ filtered_total }}</span>
+        {% if filters.q or filters.ioc_type or filters.source %}filtered{% endif %}
+        IOC{{ 's' if filtered_total != 1 }}
+        {% else %}
+        No matches found
+        {% endif %}
+    </span>
+    <span>
+        {% if filters.ioc_type or filters.source or filters.q %}
+        <span class="pill pill-mitre">Filters active</span>
+        {% endif %}
+    </span>
+</div>
+
+
+{# ── IOC list ──────────────────────────────────────────── #}
+<div style="overflow-x:auto">
+    <table class="table-v2">
+        <thead>
+            <tr>
+                <th>Type</th>
+                <th>Value</th>
+                <th>Severity</th>
+                <th>Source</th>
+                <th class="num">Hits</th>
+                <th>Last Seen</th>
+                <th>Status</th>
+                <th style="text-align:right">Actions</th>
+            </tr>
+        </thead>
+        <tbody id="ioc-tbody">
+            {% for ioc in iocs %}
+            <tr data-ioc-id="{{ ioc.id }}">
+                <td><span class="pill pill-neutral" style="font-family:var(--font-mono);text-transform:uppercase">{{ ioc.ioc_type }}</span></td>
+                <td><span class="mono" style="font-size:0.74rem;color:var(--text-primary);word-break:break-all">{{ ioc.value }}</span></td>
+                <td><span class="pill pill-{{ ioc.severity | lower }}"><span class="pill-dot"></span>{{ ioc.severity }}</span></td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ ioc.source }}</td>
+                <td class="num" style="font-family:var(--font-mono);text-align:right;color:{% if ioc.hit_count > 0 %}var(--sev-high){% else %}var(--text-muted){% endif %};font-weight:{% if ioc.hit_count > 0 %}700{% else %}400{% endif %}">{{ ioc.hit_count }}</td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ ioc.last_seen.strftime('%Y-%m-%d %H:%M') if ioc.last_seen else '—' }}</td>
+                <td>
+                    {% if ioc.is_active %}
+                    <span class="pill pill-low"><span class="pill-dot"></span>Active</span>
+                    {% else %}
+                    <span class="pill pill-neutral">Inactive</span>
+                    {% endif %}
+                </td>
+                <td style="text-align:right">
+                    {% if user and user.role in ['admin', 'analyst'] %}
+                    <button class="btn-v2 btn-danger js-ioc-delete" data-ioc-id="{{ ioc.id }}" style="padding:4px 10px;font-size:0.66rem">Delete</button>
+                    {% else %}
+                    <span style="color:var(--text-dim);font-family:var(--font-mono);font-size:0.74rem">—</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" style="text-align:center;padding:36px;color:var(--text-muted);font-family:var(--font-mono);font-size:0.82rem">
+                {% if filters.q or filters.ioc_type or filters.source %}
+                No IOCs match the current filters. <a href="/iocs" style="color:var(--accent-bright)">Clear filters</a> to see all.
+                {% else %}
+                No IOCs registered. Add one above or click "Refresh Feeds" to pull from URLhaus / ThreatFox.
+                {% endif %}
+            </td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+
+{# ── Pagination ──────────────────────────────────────── #}
+{% if total_pages > 1 %}
+{% set qs = '&q=' ~ filters.q if filters.q else '' %}
+{% set qs = qs ~ ('&ioc_type=' ~ filters.ioc_type if filters.ioc_type else '') %}
+{% set qs = qs ~ ('&source=' ~ filters.source if filters.source else '') %}
+{% set qs = qs ~ ('&sort=' ~ filters.sort if filters.sort else '') %}
+
+<div style="display:flex;justify-content:center;align-items:center;gap:10px;padding:20px 0;font-family:var(--font-mono);font-size:0.74rem">
+    {% if filters.page > 1 %}
+    <a href="?page=1{{ qs }}" class="btn-v2 btn-ghost-v2" style="text-decoration:none">&laquo; First</a>
+    <a href="?page={{ filters.page - 1 }}{{ qs }}" class="btn-v2 btn-ghost-v2" style="text-decoration:none">&larr; Prev</a>
+    {% endif %}
+
+    <span style="color:var(--text-muted);padding:0 8px">
+        Page <span style="color:var(--text-primary);font-weight:700">{{ filters.page }}</span>
+        of <span style="color:var(--text-primary);font-weight:700">{{ total_pages }}</span>
+    </span>
+
+    {% if filters.page < total_pages %}
+    <a href="?page={{ filters.page + 1 }}{{ qs }}" class="btn-v2 btn-ghost-v2" style="text-decoration:none">Next &rarr;</a>
+    <a href="?page={{ total_pages }}{{ qs }}" class="btn-v2 btn-ghost-v2" style="text-decoration:none">Last &raquo;</a>
+    {% endif %}
+</div>
+{% endif %}
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+// ── Add IOC ─────────────────────────────────────────────
+var iocForm = document.getElementById('ioc-form');
+if (iocForm) {
+    iocForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        var statusEl = document.getElementById('ioc-form-status');
+        statusEl.textContent = '';
+
+        var payload = {
+            ioc_type: document.getElementById('ioc-type').value,
+            value: document.getElementById('ioc-value').value.trim(),
+            severity: document.getElementById('ioc-severity').value,
+            source: document.getElementById('ioc-source').value.trim() || 'manual'
+        };
+
+        authFetch('/api/v1/iocs/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).then(function(res) {
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            return res.json().then(function(body) { return { ok: res.ok, status: res.status, body: body }; });
+        }).then(function(result) {
+            if (!result) return;
+            if (result.ok) {
+                statusEl.style.color = 'var(--sev-low)';
+                statusEl.textContent = 'IOC added. Reloading...';
+                setTimeout(function() { window.location.href = '/iocs?sort=last_seen'; }, 600);
+            } else {
+                statusEl.style.color = 'var(--sev-critical)';
+                statusEl.textContent = 'Error: ' + (result.body.detail || ('HTTP ' + result.status));
+            }
+        }).catch(function(err) {
+            statusEl.style.color = 'var(--sev-critical)';
+            statusEl.textContent = 'Network error: ' + err.message;
+        });
+    });
+}
+
+// ── Refresh feeds ────────────────────────────────────────
+var refreshBtn = document.getElementById('refresh-feeds-btn');
+if (refreshBtn) {
+    refreshBtn.addEventListener('click', function() {
+        var btn = this;
+        var status = document.getElementById('refresh-status');
+        var origHTML = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = 'Refreshing...';
+        status.style.color = 'var(--text-muted)';
+        status.textContent = 'Pulling feeds — this can take 30–90 seconds...';
+
+        authFetch('/api/v1/iocs/refresh-feeds', { method: 'POST' })
+            .then(function(res) {
+                if (res.status === 401) { window.location.href = '/login'; return; }
+                return res.json().then(function(body) { return { ok: res.ok, body: body }; });
+            })
+            .then(function(result) {
+                if (!result) return;
+                if (result.ok) {
+                    var s = result.body.summary || {};
+                    var parts = [];
+                    for (var feed in s) {
+                        if (s[feed].error) {
+                            parts.push(feed + ': failed');
+                        } else {
+                            parts.push(feed + ': ' + (s[feed].fetched || 0) + ' fetched');
+                        }
+                    }
+                    status.style.color = 'var(--sev-low)';
+                    status.textContent = 'Done. ' + parts.join(' · ') + '. Reloading...';
+                    setTimeout(function() { window.location.href = '/iocs?sort=last_seen'; }, 1200);
+                } else {
+                    status.style.color = 'var(--sev-critical)';
+                    status.textContent = 'Refresh failed';
+                    btn.disabled = false;
+                    btn.innerHTML = origHTML;
+                }
+            })
+            .catch(function(err) {
+                status.style.color = 'var(--sev-critical)';
+                status.textContent = 'Network error: ' + err.message;
+                btn.disabled = false;
+                btn.innerHTML = origHTML;
+            });
+    });
+}
+
+
+// ── Delete IOC ──────────────────────────────────────────
+document.getElementById('ioc-tbody').addEventListener('click', function(e) {
+    var btn = e.target.closest('.js-ioc-delete');
+    if (!btn) return;
+    if (!confirm('Delete this IOC permanently?')) return;
+
+    var id = btn.dataset.iocId;
+    authFetch('/api/v1/iocs/' + id, { method: 'DELETE' }).then(function(res) {
+        if (res.status === 401) { window.location.href = '/login'; return; }
+        if (res.ok || res.status === 204) {
+            var row = document.querySelector('tr[data-ioc-id="' + id + '"]');
+            if (row) row.remove();
+        } else {
+            alert('Delete failed: HTTP ' + res.status);
+        }
+    });
+});
+</script>
+{% endblock %}

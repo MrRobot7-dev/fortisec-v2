@@ -1,0 +1,61 @@
+agent:
+    api_key: ""   # leave empty: the agent registers itself and saves its key here
+    heartbeat_every: 60s
+    version: 2.0.0
+buffer:
+    batch_size: 50
+    capacity: 10000
+    flush_every: 5s
+collectors:
+    eventlog:
+        channels:
+            - Security
+            - System
+            # Sysmon channel — present and emits events only if Sysinternals
+            # Sysmon is installed on the endpoint. Subscribing when Sysmon is
+            # not installed is a no-op (EvtSubscribe returns 0 / logs once
+            # and that channel sleeps for the agent's lifetime).
+            - Microsoft-Windows-Sysmon/Operational
+        enabled: true
+        event_ids:
+            # ── Native Windows audit channels (Security / System) ───────────
+            - 4688   # Process creation (core)
+            - 4625   # Failed logon
+            - 4672   # Special privileges assigned
+            - 7045   # Service installed
+            - 4657   # Registry value modified (audit)
+            - 4720   # User account created
+            - 4732   # Member added to security-enabled local group
+            - 1102   # Audit log was cleared
+            - 4624   # Successful logon (filtered to LogonType 10 RDP only — see shouldDrop)
+            # ── Sysmon channel (Microsoft-Windows-Sysmon/Operational) ──────
+            # Requires Sysmon installed with a config that emits these IDs.
+            # See docs/sysmon-setup.md for installation and recommended XML.
+            - 1      # Sysmon: Process create (richer than 4688)
+            - 3      # Sysmon: Network connection (the big telemetry unlock)
+            - 7      # Sysmon: Image (DLL) loaded
+            - 8      # Sysmon: CreateRemoteThread (process injection)
+            - 10     # Sysmon: ProcessAccess (e.g. LSASS reads)
+            - 11     # Sysmon: FileCreate
+            - 13     # Sysmon: Registry value set
+            - 22     # Sysmon: DNS query
+            - 23     # Sysmon: FileDelete
+    fim:
+        debounce: 2s
+        enabled: true
+        paths:
+            - C:\Windows\System32\drivers\etc
+            - C:\ProgramData
+        recursive: true
+server:
+    timeout: 10s
+    tls_skip_verify: false
+    url: http://localhost:8000
+    # Phase 6: optional CA bundle path. Set to the corporate / college
+    # proxy's root CA PEM file when an HTTPS-interception proxy sits
+    # between the agent and the backend. Empty = system trust store only.
+    tls_ca_cert_path: ""
+    # Phase 6: pre-flight captive-portal probe (Microsoft NCSI).
+    # Recommended for laptop / Wi-Fi endpoints, off for wired lab boxes.
+    captive_portal_probe_enabled: true
+    captive_portal_probe_url: ""    # blank → DefaultCaptivePortalProbeURL

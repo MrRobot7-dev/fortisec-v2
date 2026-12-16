@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+
+{% block title %}Agent Timeline — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Agent Timeline</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Agent header ────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+            <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin:0">
+                {{ agent.hostname }}
+            </h1>
+            <span class="dot-active"></span>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-secondary);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span>{{ agent.ip_address }}</span>
+            <span class="pill pill-info">{{ agent.os_version }}</span>
+            <span style="color:var(--text-muted)">{{ total }} events</span>
+        </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px">
+        <a href="/agents" class="btn-v2 btn-ghost-v2" style="text-decoration:none;font-size:0.74rem">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+            All Agents
+        </a>
+    </div>
+</div>
+
+
+{# ── Timeline ────────────────────────────────────────────── #}
+<div id="timeline-container" style="max-width:860px">
+
+    {% if events | length == 0 %}
+    <div style="text-align:center;padding:48px 24px;background:var(--bg-surface);border:1px dashed var(--border-dim);border-radius:var(--radius-lg)">
+        <div style="font-family:var(--font-display);font-size:1.05rem;font-weight:700;color:var(--text-primary);margin-bottom:6px">No events recorded</div>
+        <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-muted)">This agent hasn't sent any telemetry yet.</div>
+    </div>
+    {% else %}
+
+    {% for ev in events %}
+    {% set has_incident = ev.incident_id is not none %}
+    {% set sev = ev.incident_severity or '' %}
+    <div class="tl-node{% if has_incident %} tl-incident{% endif %}"
+         style="display:flex;gap:14px;padding-bottom:4px;position:relative"
+         {% if has_incident %}data-incident-id="{{ ev.incident_id }}"{% endif %}>
+
+        {# Vertical line + dot #}
+        <div style="display:flex;flex-direction:column;align-items:center;width:14px;flex-shrink:0">
+            <div style="width:10px;height:10px;border-radius:50%;flex-shrink:0;margin-top:4px;
+                {% if sev == 'Critical' %}background:var(--sev-critical);box-shadow:0 0 0 2px var(--bg-base),0 0 0 3px var(--sev-critical),0 0 8px var(--sev-critical)
+                {% elif sev == 'High' %}background:var(--sev-high);box-shadow:0 0 0 2px var(--bg-base),0 0 0 3px var(--sev-high)
+                {% elif sev == 'Medium' %}background:var(--sev-medium);box-shadow:0 0 0 2px var(--bg-base),0 0 0 3px var(--sev-medium)
+                {% elif has_incident %}background:var(--sev-low);box-shadow:0 0 0 2px var(--bg-base),0 0 0 3px var(--sev-low)
+                {% else %}background:var(--border-mid);box-shadow:0 0 0 2px var(--bg-base),0 0 0 3px var(--border-mid)
+                {% endif %}"></div>
+            {% if not loop.last %}
+            <div style="width:1px;flex:1;background:var(--border-dim);margin-top:6px"></div>
+            {% endif %}
+        </div>
+
+        {# Event card #}
+        <div style="flex:1;background:var(--bg-surface);border-radius:var(--radius-md);padding:11px 14px;margin-bottom:10px;
+            border:1px solid {% if sev == 'Critical' %}var(--sev-critical-border){% elif sev == 'High' %}var(--sev-high-border){% elif sev == 'Medium' %}var(--sev-medium-border){% elif has_incident %}var(--sev-low-border){% else %}var(--border-dim){% endif %};
+            border-left:3px solid {% if sev == 'Critical' %}var(--sev-critical){% elif sev == 'High' %}var(--sev-high){% elif sev == 'Medium' %}var(--sev-medium){% elif has_incident %}var(--sev-low){% else %}var(--border-mid){% endif %};
+            transition:background var(--transition-fast)">
+
+            {# Row 1: time + badges #}
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+                <span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);font-weight:600">
+                    {{ ev.timestamp.strftime('%m-%d %H:%M:%S') }}
+                </span>
+                <span class="pill pill-info" style="font-size:0.56rem;padding:2px 8px">{{ ev.event_type }}</span>
+                {% if ev.event_id %}
+                <span class="pill pill-neutral" style="font-size:0.56rem;padding:2px 8px">ID {{ ev.event_id }}</span>
+                {% endif %}
+                {% if has_incident %}
+                <span class="pill pill-{{ sev | lower }}" style="font-size:0.56rem;padding:2px 8px">
+                    <span class="pill-dot"></span>{{ sev }} &middot; {{ ev.incident_rule }}
+                </span>
+                {% endif %}
+                {% if ev.severity_score > 0 %}
+                <span style="font-family:var(--font-mono);font-size:0.66rem;font-weight:700;margin-left:auto;
+                    color:{% if ev.severity_score >= 80 %}var(--sev-critical){% elif ev.severity_score >= 60 %}var(--sev-high){% elif ev.severity_score >= 30 %}var(--sev-medium){% else %}var(--text-dim){% endif %}">
+                    {{ '%.1f' | format(ev.severity_score) }}
+                </span>
+                {% endif %}
+            </div>
+
+            {# Row 2: key fields #}
+            {% set d = ev.details %}
+            <div style="display:flex;gap:14px;flex-wrap:wrap;font-family:var(--font-mono);font-size:0.68rem">
+                {% if d.process_name %}
+                <div>
+                    <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">Process</span>
+                    <span style="color:var(--text-secondary);margin-left:4px">{{ d.process_name }}</span>
+                </div>
+                {% endif %}
+                {% set _user = d.subject_user_name or d.user or d.username or '' %}
+                {% if _user == '-' %}{% set _user = d.target_user_name or '' %}{% endif %}
+                {% if _user and _user != '-' %}
+                <div>
+                    <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">User</span>
+                    <span style="color:var(--text-secondary);margin-left:4px">{{ _user }}</span>
+                </div>
+                {% endif %}
+                {% if d.source_ip or d.ip_address %}
+                <div>
+                    <span style="color:var(--text-dim);text-transform:uppercase;font-weight:700;font-size:0.56rem;letter-spacing:0.06em">IP</span>
+                    <span style="color:var(--text-secondary);margin-left:4px">{{ d.source_ip or d.ip_address }}</span>
+                </div>
+                {% endif %}
+                {% if d.command_line %}
+                <div style="width:100%;font-family:var(--font-mono);font-size:0.68rem;color:var(--text-secondary);padding:7px 10px;background:var(--bg-void);border:1px solid var(--border-dim);border-radius:var(--radius-sm);word-break:break-all;margin-top:4px">
+                    <span style="color:var(--accent-bright)">$</span> {{ d.command_line }}
+                </div>
+                {% endif %}
+            </div>
+
+            {# Row 3: response actions (analyst + admin) #}
+            {% if user and user.role in ['admin', 'analyst'] %}
+                {% set has_action = (ev.event_id == 4688 and d.process_id) or d.file_path %}
+                {% if has_action %}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                    {% if ev.event_id == 4688 and d.process_id %}
+                    <button class="btn-v2 btn-danger"
+                            onclick='_timelineAction("{{ agent.id }}","kill_process",{"pid":"{{ d.process_id }}"},this)'
+                            style="padding:4px 10px;font-size:0.62rem">
+                        Kill PID {{ d.process_id }}
+                    </button>
+                    {% endif %}
+                    {% if d.file_path %}
+                    <button class="btn-v2 btn-warn"
+                            onclick='_timelineAction("{{ agent.id }}","quarantine_file",{"file_path":"{{ d.file_path | replace("\\", "\\\\") | replace("\"", "\\\"") }}"},this)'
+                            style="padding:4px 10px;font-size:0.62rem">
+                        Quarantine
+                    </button>
+                    {% endif %}
+                </div>
+                {% endif %}
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+
+    {# Pagination #}
+    {% if total > limit %}
+    <div style="display:flex;justify-content:center;align-items:center;gap:14px;padding:18px 0">
+        {% if page > 1 %}
+        <a href="/agents/{{ agent.id }}/timeline?page={{ page - 1 }}&limit={{ limit }}"
+           class="btn-v2 btn-ghost-v2" style="text-decoration:none;font-size:0.74rem">&larr; Newer</a>
+        {% endif %}
+        <span style="font-family:var(--font-mono);font-size:0.70rem;color:var(--text-muted);font-weight:600">
+            Page {{ page }} of {{ ((total - 1) // limit) + 1 }}
+        </span>
+        {% if page * limit < total %}
+        <a href="/agents/{{ agent.id }}/timeline?page={{ page + 1 }}&limit={{ limit }}"
+           class="btn-v2 btn-ghost-v2" style="text-decoration:none;font-size:0.74rem">Older &rarr;</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% endif %}
+</div>
+
+{# Include incident detail panel so clicking incident-linked events opens it #}
+{% include "partials/incident_detail.html" %}
+
+
+{# ── Recent commands ─────────────────────────────────── #}
+{% if recent_commands %}
+<div style="max-width:860px;margin-top:32px">
+    <div class="section-h" style="margin-bottom:10px">
+        <span class="h2-like">Recent Commands</span>
+        <span class="pill pill-neutral">{{ recent_commands | length }}</span>
+    </div>
+
+    <div style="overflow-x:auto">
+        <table class="table-v2">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Type</th>
+                    <th>Parameters</th>
+                    <th>Status</th>
+                    <th>Issued by</th>
+                    <th>Result</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cmd in recent_commands %}
+                {% set st_pill = 'pill-low' if cmd.status == 'executed' else 'pill-critical' if cmd.status == 'failed' else 'pill-medium' %}
+                <tr>
+                    <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ cmd.created_at.strftime('%m-%d %H:%M:%S') if cmd.created_at else '—' }}</td>
+                    <td><span class="mono" style="font-size:0.74rem;color:var(--text-primary);font-weight:600">{{ cmd.command_type }}</span></td>
+                    <td><span class="mono" style="font-size:0.68rem;color:var(--text-secondary);word-break:break-all">{{ cmd.parameters }}</span></td>
+                    <td><span class="pill {{ st_pill }}"><span class="pill-dot"></span>{{ cmd.status }}</span></td>
+                    <td class="mono" style="color:var(--text-muted);font-size:0.74rem">{{ cmd.created_by or '—' }}</td>
+                    <td><span class="mono" style="font-size:0.66rem;color:var(--text-muted);word-break:break-all">{{ (cmd.result or {}) | tojson }}</span></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+window.FORTISEC_IS_ADMIN = {{ 'true' if user and user.role == 'admin' else 'false' }};
+window.FORTISEC_AGENT_ID = "{{ agent.id }}";
+</script>
+<script>
+// Click incident-linked timeline nodes to open the incident detail panel
+document.querySelectorAll('.tl-node.tl-incident').forEach(function(node) {
+    node.style.cursor = 'pointer';
+    node.addEventListener('click', function(e) {
+        // don't fire if user is clicking a response button inside the card
+        if (e.target.closest('button')) return;
+        var incId = node.dataset.incidentId;
+        if (incId && window.openDetailPanel) {
+            window.openDetailPanel(incId);
+        }
+    });
+});
+
+// Timeline-row response actions (admin only)
+window._timelineAction = function(agentId, commandType, parameters, btn) {
+    var label = commandType === 'kill_process' ? 'kill the process' : 'quarantine the file';
+    if (!confirm('Issue ' + commandType + '? This will ' + label + ' on the agent.')) return;
+
+    var origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Queuing...';
+    btn.style.opacity = '0.6';
+
+    authFetch('/api/v1/agents/' + agentId + '/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command_type: commandType, parameters: parameters })
+    }).then(function(res) {
+        if (res.status === 401) { window.location.href = '/login'; return; }
+        return res.json().then(function(b) { return { ok: res.ok, body: b, status: res.status }; });
+    }).then(function(r) {
+        if (!r) return;
+        if (r.ok) {
+            btn.style.borderColor = 'var(--sev-low)';
+            btn.style.color = 'var(--sev-low)';
+            btn.textContent = '✓ Queued';
+        } else {
+            btn.style.borderColor = 'var(--sev-high)';
+            btn.style.color = 'var(--sev-high)';
+            btn.textContent = 'Failed';
+            setTimeout(function() {
+                btn.disabled = false;
+                btn.style.opacity = '1';
+                btn.textContent = origText;
+            }, 4000);
+        }
+    }).catch(function(err) {
+        btn.style.borderColor = 'var(--sev-high)';
+        btn.style.color = 'var(--sev-high)';
+        btn.textContent = 'Error';
+    });
+};
+</script>
+{% endblock %}

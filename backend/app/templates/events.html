@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block title %}Event Stream — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Event Stream</span>
+{% endblock %}
+
+
+{% block content %}
+
+{# ── Page header ──────────────────────────────────────────── #}
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Event Stream
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Raw telemetry from all registered agents &middot; auto-refreshing on page 1
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+        <span class="pill pill-low"><span class="pill-dot"></span>Live</span>
+        <span class="pill pill-info" id="event-total-badge">{{ total }} events</span>
+    </div>
+</div>
+
+
+{# ── Filters ──────────────────────────────────────────────── #}
+<div class="filter-bar">
+    <div class="filter-group">
+        <label class="filter-label">Type</label>
+        <div class="filter-chips">
+            <a class="filter-chip {% if not event_type %}active{% endif %}" href="/events">All</a>
+            <a class="filter-chip {% if event_type == 'FIM' %}active{% endif %}" href="/events?event_type=FIM">FIM</a>
+            <a class="filter-chip {% if event_type == 'EventLog' %}active{% endif %}" href="/events?event_type=EventLog">EventLog</a>
+        </div>
+    </div>
+    <div class="filter-group filter-group--right">
+        <span class="filter-label">Page {{ page }}</span>
+        {% if page > 1 %}
+        <a class="btn-v2 btn-ghost-v2" style="text-decoration:none;padding:5px 12px;font-size:0.70rem" href="/events?page={{ page - 1 }}{% if event_type %}&event_type={{ event_type }}{% endif %}">← Prev</a>
+        {% endif %}
+        {% if events | length == limit %}
+        <a class="btn-v2 btn-ghost-v2" style="text-decoration:none;padding:5px 12px;font-size:0.70rem" href="/events?page={{ page + 1 }}{% if event_type %}&event_type={{ event_type }}{% endif %}">Next →</a>
+        {% endif %}
+    </div>
+</div>
+
+
+{# ── Events table ─────────────────────────────────────────── #}
+<div style="overflow-x:auto">
+    <table class="table-v2" id="events-table">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Type</th>
+                <th>Agent</th>
+                <th>Event ID</th>
+                <th>Summary</th>
+            </tr>
+        </thead>
+        <tbody id="events-tbody">
+            {% for event in events %}
+            <tr data-event-id="{{ event.id }}">
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">
+                    {{ event.timestamp.strftime('%m-%d %H:%M:%S') if event.timestamp else '—' }}
+                </td>
+                <td>
+                    <span class="pill {% if event.event_type == 'FIM' %}pill-info{% else %}pill-medium{% endif %}" style="font-size:0.58rem;padding:2px 8px">
+                        {{ event.event_type }}
+                    </span>
+                </td>
+                <td><span class="mono" style="font-size:0.74rem;color:var(--text-muted)">{{ event.agent_id | string | truncate(8, True, '') }}…</span></td>
+                <td class="mono" style="color:var(--text-muted);font-size:0.74rem">
+                    {{ event.details.get('event_id', '—') if event.details else '—' }}
+                </td>
+                <td class="event-summary" style="color:var(--text-secondary)">
+                    {% if event.event_type == 'FIM' and event.details %}
+                        {% set action = (event.details.get('action') or '') | lower %}
+                        {% set action_pill = 'pill-low' if action == 'created' else 'pill-medium' if action == 'modified' else 'pill-critical' if action == 'deleted' else 'pill-neutral' %}
+                        <span class="pill {{ action_pill }}" style="font-size:0.56rem;padding:2px 8px;margin-right:6px">{{ event.details.get('action', '—') }}</span>
+                        <span class="mono" style="font-size:0.72rem;color:var(--text-secondary);word-break:break-all">{{ event.details.get('file_path', '') }}</span>
+                    {% elif event.event_type == 'EventLog' and event.details %}
+                        <span style="font-family:var(--font-mono);font-size:0.74rem">{{ event.details.get('message', '') | truncate(90) }}</span>
+                    {% else %}
+                        <span style="color:var(--text-dim)">—</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" style="text-align:center;padding:36px;color:var(--text-muted);font-family:var(--font-mono);font-size:0.82rem">No events found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+// ── Auto-refresh on page 1 (uses authFetch + UUID-safe tracking) ──
+(function() {
+    var params = new URLSearchParams(window.location.search);
+    var isPageOne = !params.get('page') || params.get('page') === '1';
+    if (!isPageOne) return;
+
+    var seenIds = new Set();
+    document.querySelectorAll('#events-tbody tr[data-event-id]').forEach(function(r) {
+        seenIds.add(r.dataset.eventId);
+    });
+
+    var badge = document.getElementById('event-total-badge');
+
+    setInterval(async function() {
+        try {
+            var type = params.get('event_type') || '';
+            var url = '/api/v1/events?limit=10' + (type ? '&event_type=' + type : '');
+            var res = await authFetch(url);
+            if (res.status === 401) { window.location.href = '/login'; return; }
+            if (!res.ok) return;
+            var data = await res.json();
+
+            if (badge) badge.textContent = data.total + ' events';
+
+            var tbody = document.getElementById('events-tbody');
+            var newEvents = (data.items || []).filter(function(e) {
+                return !seenIds.has(String(e.id));
+            });
+
+            newEvents.reverse().forEach(function(ev) {
+                seenIds.add(String(ev.id));
+                var tr = document.createElement('tr');
+                tr.dataset.eventId = ev.id;
+                tr.className = 'new-row';
+
+                var det = ev.details || {};
+                var typePill = ev.event_type === 'FIM' ? 'pill-info' : 'pill-medium';
+                tr.innerHTML =
+                    '<td class="mono" style="color:var(--text-muted);font-size:0.74rem">' + esc(ev.timestamp || '').replace('T',' ').slice(0,19) + '</td>' +
+                    '<td><span class="pill ' + typePill + '" style="font-size:0.58rem;padding:2px 8px">' + esc(ev.event_type) + '</span></td>' +
+                    '<td><span class="mono" style="font-size:0.74rem;color:var(--text-muted)">' + esc(String(ev.agent_id).slice(0,8)) + '…</span></td>' +
+                    '<td class="mono" style="color:var(--text-muted);font-size:0.74rem">' + esc(det.event_id || '—') + '</td>' +
+                    '<td style="color:var(--text-secondary);font-family:var(--font-mono);font-size:0.74rem">' + esc(det.message || '—').slice(0,90) + '</td>';
+
+                tbody.insertBefore(tr, tbody.firstChild);
+            });
+        } catch(e) { /* silent */ }
+    }, 8000);
+})();
+</script>
+{% endblock %}

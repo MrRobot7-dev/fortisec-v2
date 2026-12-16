@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+
+{% block title %}Suppressions — FortiSec EDR{% endblock %}
+
+{% block topbar_title %}
+<span class="topbar-page-title">Suppressions</span>
+{% endblock %}
+
+{% block content %}
+
+<div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;color:var(--text-primary);letter-spacing:-0.01em;margin-bottom:4px">
+            Suppressions
+        </h1>
+        <div style="font-family:var(--font-sans);font-size:0.86rem;color:var(--text-secondary)">
+            Allowlist rules that skip incident creation when a detection matches the configured pattern.
+            Hits are counted so unused suppressions can be retired during review.
+        </div>
+    </div>
+</div>
+
+{% if user and user.role in ['admin', 'analyst'] %}
+<div style="background:var(--bg-surface);border:1px solid var(--border-dim);border-radius:var(--radius-md);padding:16px 18px;margin-bottom:16px">
+    <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px">Add Suppression</div>
+    <form id="suppression-form" style="display:grid;grid-template-columns:1fr 140px 130px 1fr 1fr auto;gap:10px;align-items:end">
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;text-transform:uppercase">Rule (blank = all)</label>
+            <input id="sup-rule" type="text" placeholder="e.g. brute_force_logon"
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;text-transform:uppercase">Field</label>
+            <select id="sup-field" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="hostname">hostname</option>
+                <option value="agent_id">agent_id</option>
+                <option value="username">username</option>
+                <option value="process_name">process_name</option>
+                <option value="command_line">command_line</option>
+                <option value="parent_process">parent_process</option>
+            </select>
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;text-transform:uppercase">Operator</label>
+            <select id="sup-op" style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+                <option value="eq">eq</option>
+                <option value="contains">contains</option>
+                <option value="regex">regex</option>
+            </select>
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;text-transform:uppercase">Value</label>
+            <input id="sup-value" type="text" required
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <div>
+            <label style="font-family:var(--font-mono);font-size:0.60rem;color:var(--text-muted);display:block;margin-bottom:4px;text-transform:uppercase">Reason</label>
+            <input id="sup-reason" type="text" placeholder="why is this OK"
+                   style="width:100%;padding:7px 10px;background:var(--bg-base);border:1px solid var(--border-mid);border-radius:var(--radius-sm);color:var(--text-primary);font-family:var(--font-mono);font-size:0.78rem">
+        </div>
+        <button type="submit" class="btn-v2 btn-primary">Add</button>
+    </form>
+    <div id="suppression-msg" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);margin-top:8px;min-height:18px"></div>
+</div>
+{% endif %}
+
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Rule</th>
+            <th>Field</th>
+            <th>Op</th>
+            <th>Value</th>
+            <th>Reason</th>
+            <th>Hits</th>
+            <th>Active</th>
+            <th>Created</th>
+            {% if user and user.role in ['admin', 'analyst'] %}<th></th>{% endif %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for s in suppressions %}
+        <tr data-suppression-id="{{ s.id }}">
+            <td style="font-family:var(--font-mono);font-size:0.78rem">{{ s.rule_name or '<all>' }}</td>
+            <td>{{ s.match_field }}</td>
+            <td>{{ s.match_operator }}</td>
+            <td style="font-family:var(--font-mono);font-size:0.78rem;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ s.match_value }}">{{ s.match_value }}</td>
+            <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ s.reason or '' }}">{{ s.reason or '' }}</td>
+            <td>{{ s.hit_count }}</td>
+            <td>{% if s.is_active %}<span class="pill pill-ok">active</span>{% else %}<span class="pill pill-muted">disabled</span>{% endif %}</td>
+            <td style="font-family:var(--font-mono);font-size:0.72rem">{{ s.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            {% if user and user.role in ['admin', 'analyst'] %}
+            <td>
+                {% if s.is_active %}
+                <button class="btn-v2 btn-ghost sup-disable-btn" data-id="{{ s.id }}">Disable</button>
+                {% endif %}
+            </td>
+            {% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px">No suppressions configured.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<script>
+function authHeader() {
+    const token = document.cookie.split('; ').find(r => r.startsWith('access_token='));
+    return token ? { 'Authorization': 'Bearer ' + token.split('=')[1] } : {};
+}
+
+document.getElementById('suppression-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('suppression-msg');
+    const body = {
+        rule_name: document.getElementById('sup-rule').value.trim() || null,
+        match_field: document.getElementById('sup-field').value,
+        match_operator: document.getElementById('sup-op').value,
+        match_value: document.getElementById('sup-value').value,
+        reason: document.getElementById('sup-reason').value.trim() || null,
+    };
+    try {
+        const r = await fetch('/api/v1/suppressions/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
+            body: JSON.stringify(body),
+        });
+        if (r.ok) { location.reload(); }
+        else {
+            const t = await r.text();
+            msg.textContent = 'Failed: HTTP ' + r.status + ' ' + t;
+        }
+    } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+    }
+});
+
+document.querySelectorAll('.sup-disable-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        if (!confirm('Disable this suppression?')) return;
+        const id = btn.dataset.id;
+        const r = await fetch('/api/v1/suppressions/' + id, {
+            method: 'DELETE',
+            headers: authHeader(),
+        });
+        if (r.ok) location.reload();
+        else alert('Failed: HTTP ' + r.status);
+    });
+});
+</script>
+
+{% endblock %}
